@@ -109,8 +109,10 @@ docs repository, so don't edit it by hand.
 
 You'll see `Open AIQ` / `starting...` from power-on until WiFi has had its
 first try, `warming up...` until the first particle burst lands, and
-`Hold both btns: pair` on a monitor that isn't set up yet. The font is ASCII
-only, so units read `ug/m3` and `C`.
+`Hold pair btn 3s` on a monitor that isn't set up yet. If the PMS5003 goes
+quiet or its reads keep failing (LED fault code 1), the AQI screen says
+`no PM reading` instead of `warming up...`. The font is ASCII only, so units
+read `ug/m3` and `C`.
 
 Changing a layout? `make screens` prints every screen as ASCII art on your
 computer, no hardware needed. The tests in [`src/display/mod.rs`](src/display/mod.rs)
@@ -390,7 +392,7 @@ For each OLED controller build:
    `BTN:RIGHT`) cycle the AQI, readings, and network screens without bounce.
    Check the WiFi icon is struck through with the router off, and that the
    resting heartbeat matches the AQI band's colour.
-5. Confirm BLE is not advertising until `BTN:PAIR` / both-button hold. Confirm
+5. Confirm BLE is not advertising until `BTN:PAIR` or a 3 s pair-button hold. Confirm
    writes before passkey pairing are rejected, and that the passkey shown on
    the OLED or serial log pairs.
 6. Exercise `PING`, fragmented commands, `INFO`, `SCAN`, `LIVE:ON`, `LOAD`,
@@ -398,6 +400,8 @@ For each OLED controller build:
 7. Verify bad WiFi credentials leave BLE available, then provision valid ones.
 8. Verify an authenticated upload returns HTTP 201 and survives a reboot.
 9. Disconnect each sensor in turn and verify other services keep running.
+   With the PMS5003 unplugged, the AQI screen shows `no PM reading` after the
+   first burst.
 10. Publish a newer release, approve it in the app and verify `succeeded`.
     Verify that a wrong `sha256` is rejected without switching slots, and that a
     panicking image rolls back and reports `failed`.

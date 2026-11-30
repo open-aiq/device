@@ -18,6 +18,9 @@ use crate::{
 pub struct Board {
     pub shared_i2c: SharedI2c,
     pub pms5003: Pms5003,
+    /// Whether the boot-time wake command reached the PMS5003. If it didn't,
+    /// the firmware carries on and the duty cycle tries again next burst.
+    pub pms5003_woke: bool,
     pub buttons: EspButtons,
     pub led: LedHandle,
 }
@@ -47,12 +50,19 @@ impl Board {
         // The PMS5003 has a 4-wire cable (TX RX VCC GND), so SET and RESET
         // aren't wired. A floating SET keeps it running (manual, page 4), and
         // it sleeps and wakes by UART command. GPIO 8 and 16 are free.
-        let pms5003 = Pms5003::new(uart)
-            .map_err(|error| anyhow::anyhow!("PMS5003 wake command: {error:?}"))?;
+        let mut pms5003 = Pms5003::new(uart);
+        let pms5003_woke = match pms5003.wake() {
+            Ok(()) => true,
+            Err(error) => {
+                log::warn!(target: "event::sensor", "PMS5003 wake at boot failed: {error:?}");
+                false
+            }
+        };
 
         Ok(Self {
             shared_i2c,
             pms5003,
+            pms5003_woke,
             // Right, left, pair.
             buttons: EspButtons::new(pins.gpio15, pins.gpio6, pins.gpio7)?,
             led,
