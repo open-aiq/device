@@ -31,7 +31,6 @@ macro_rules! event {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
-    Debug,
     Info,
     Warn,
     Error,

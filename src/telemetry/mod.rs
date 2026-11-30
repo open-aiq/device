@@ -45,12 +45,6 @@ impl Aggregator {
             pm1_0: (self.pm1_sum / f64::from(self.pm_count)).round() as u16,
             pm2_5: (self.pm25_sum / f64::from(self.pm_count)).round() as u16,
             pm10_0: (self.pm10_sum / f64::from(self.pm_count)).round() as u16,
-            number_0_3: 0,
-            number_0_5: 0,
-            number_1_0: 0,
-            number_2_5: 0,
-            number_5_0: 0,
-            number_10_0: 0,
         };
         let climate = ClimateReading {
             temperature_c: (self.temperature_sum / f64::from(self.climate_count)) as f32,
@@ -197,12 +191,6 @@ mod tests {
                 pm1_0: 5,
                 pm2_5: pm25,
                 pm10_0: 18,
-                number_0_3: 0,
-                number_0_5: 0,
-                number_1_0: 0,
-                number_2_5: 0,
-                number_5_0: 0,
-                number_10_0: 0,
             }),
             Some(ClimateReading {
                 temperature_c: temp,

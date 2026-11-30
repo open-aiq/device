@@ -5,17 +5,31 @@ use std::sync::{
 
 use esp32_nimble::{
     enums::{AuthReq, SecurityIOCap},
-    uuid128, BLEAdvertisementData, BLEDevice, NimbleProperties,
+    utilities::BleUuid,
+    BLEAdvertisementData, BLEDevice, NimbleProperties,
 };
 use esp_idf_svc::sys;
 
 use crate::ble::{
-    notification_chunks, BleEvent, BleTransport, Command, CommandFramer, PREFERRED_MTU,
+    notification_chunks, BleEvent, BleTransport, Command, CommandFramer, NUS_RX_UUID,
+    NUS_SERVICE_UUID, NUS_TX_UUID, PREFERRED_MTU,
 };
 
 type NotifyFn = dyn Fn(&[u8]) + Send;
 
 const NO_CONNECTION: u16 = u16::MAX;
+
+/// Parses a UUID at compile time, so a typo fails the build.
+const fn uuid(value: &str) -> BleUuid {
+    match BleUuid::from_uuid128_string(value) {
+        Ok(uuid) => uuid,
+        Err(_) => panic!("invalid BLE UUID"),
+    }
+}
+
+const SERVICE: BleUuid = uuid(NUS_SERVICE_UUID);
+const RX: BleUuid = uuid(NUS_RX_UUID);
+const TX: BleUuid = uuid(NUS_TX_UUID);
 
 /// Nordic UART Service transport protected by LE Secure Connections.
 ///
@@ -87,16 +101,16 @@ impl NimbleTransport {
             let _ = auth_sender.send(BleEvent::PairingFinished { ok });
         });
 
-        let service = server.create_service(uuid128!("6e400001-b5a3-f393-e0a9-e50e24dcca9e"));
+        let service = server.create_service(SERVICE);
         let tx = service.lock().create_characteristic(
-            uuid128!("6e400003-b5a3-f393-e0a9-e50e24dcca9e"),
+            TX,
             NimbleProperties::READ
                 | NimbleProperties::NOTIFY
                 | NimbleProperties::READ_ENC
                 | NimbleProperties::READ_AUTHEN,
         );
         let rx = service.lock().create_characteristic(
-            uuid128!("6e400002-b5a3-f393-e0a9-e50e24dcca9e"),
+            RX,
             NimbleProperties::WRITE
                 | NimbleProperties::WRITE_NO_RSP
                 | NimbleProperties::WRITE_ENC
@@ -121,7 +135,7 @@ impl NimbleTransport {
         ble_device.get_advertising().lock().set_data(
             BLEAdvertisementData::new()
                 .name(device_name)
-                .add_service_uuid(uuid128!("6e400001-b5a3-f393-e0a9-e50e24dcca9e")),
+                .add_service_uuid(SERVICE),
         )?;
         log::info!("BLE ready (advertising off until pairing mode)");
 

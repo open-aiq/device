@@ -12,7 +12,7 @@ fn main() {
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    println!("cargo:rustc-check-cfg=cfg(oled_sh1106)");
+    // SH1106 is the default, so only SSD1306 needs a cfg.
     println!("cargo:rustc-check-cfg=cfg(oled_ssd1306)");
 
     match std::env::var("OLED_CONTROLLER")
@@ -20,7 +20,7 @@ fn main() {
         .to_ascii_lowercase()
         .as_str()
     {
-        "sh1106" => println!("cargo:rustc-cfg=oled_sh1106"),
+        "sh1106" => {}
         "ssd1306" => println!("cargo:rustc-cfg=oled_ssd1306"),
         value => panic!("unsupported OLED_CONTROLLER '{value}'; expected 'sh1106' or 'ssd1306'"),
     }

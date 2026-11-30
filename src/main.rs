@@ -25,9 +25,9 @@ use device_rust::{
     selftest,
     sensors::{
         esp::SharedI2c,
-        readings,
+        find_unique, readings, scan_i2c,
         schedule::{PmsAction, PmsDutyCycle},
-        I2cBus, SensorReadings, Sht30, OLED_ADDRESSES, SHT30_ADDRESSES,
+        DiscoveryError, SensorReadings, Sht30, OLED_ADDRESSES, SHT30_ADDRESSES,
     },
     storage::{esp::NvsConfigStore, ConfigStore},
     telemetry::{
@@ -63,7 +63,7 @@ enum BleOutcome {
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
     devlog::esp::init();
-    log::info!("AirMonitor Rust firmware {FIRMWARE_VERSION} booting");
+    log::info!("Open AIQ firmware {FIRMWARE_VERSION} booting");
 
     let peripherals = Peripherals::take()?;
     let event_loop = EspSystemEventLoop::take()?;
@@ -109,9 +109,7 @@ fn main() -> anyhow::Result<()> {
         first: gpio_buttons,
         second: serial_buttons(),
     };
-    let addresses: Vec<u8> = (0x08..=0x77)
-        .filter(|address| shared_i2c.probe(*address))
-        .collect();
+    let addresses = scan_i2c(&shared_i2c);
     log::info!("I2C devices: {:02x?}", addresses);
     let sht30 = unique_candidate(&addresses, &SHT30_ADDRESSES, "SHT30")
         .map(|address| Sht30::new(shared_i2c.clone(), address));
@@ -704,22 +702,17 @@ fn report(
 }
 
 fn unique_candidate(addresses: &[u8], candidates: &[u8], name: &str) -> Option<u8> {
-    let found: Vec<_> = addresses
-        .iter()
-        .copied()
-        .filter(|address| candidates.contains(address))
-        .collect();
-    match found.as_slice() {
-        [address] => {
+    match find_unique(addresses, candidates) {
+        Ok(address) => {
             log::info!("Discovered {name} at 0x{address:02x}");
-            Some(*address)
+            Some(address)
         }
-        [] => {
+        Err(DiscoveryError::Missing) => {
             log::error!("{name} was not found");
             None
         }
-        _ => {
-            log::error!("Multiple {name} candidates found: {found:02x?}");
+        Err(DiscoveryError::Ambiguous) => {
+            log::error!("Multiple {name} candidates found: {addresses:02x?}");
             None
         }
     }

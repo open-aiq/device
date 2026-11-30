@@ -657,12 +657,6 @@ mod tests {
                 pm1_0: pm2_5 / 2,
                 pm2_5,
                 pm10_0: pm10,
-                number_0_3: 0,
-                number_0_5: 0,
-                number_1_0: 0,
-                number_2_5: 0,
-                number_5_0: 0,
-                number_10_0: 0,
             }),
             climate: Some(ClimateReading {
                 temperature_c,

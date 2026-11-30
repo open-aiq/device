@@ -1,4 +1,4 @@
-//! Wiring and hardware initialization for the ESP32-S3 AirMonitor board.
+//! Wiring and hardware initialization for the Open AIQ ESP32-S3 board.
 
 use std::sync::{Arc, Mutex};
 
