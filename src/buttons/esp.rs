@@ -26,6 +26,14 @@ impl EspButtons {
     }
 }
 
+impl EspButtons {
+    /// Which buttons are down right now (right, left, pair), without
+    /// debouncing. For the self-test.
+    pub fn pressed(&self) -> [bool; 3] {
+        [self.right.is_low(), self.left.is_low(), self.pair.is_low()]
+    }
+}
+
 impl ButtonSource for EspButtons {
     fn poll(&mut self, now_ms: u64) -> Option<ButtonEvent> {
         self.debounce.update(

@@ -1,3 +1,5 @@
+use crate::selftest::Check;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonEvent {
     Right,
@@ -78,14 +80,20 @@ impl Debouncer {
 pub enum SerialInput {
     Button(ButtonEvent),
     Help,
+    /// `TEST:<CHECK>`: run the on-device self-test.
+    SelfTest(Check),
 }
 
 pub const SERIAL_HELP: &str = "Serial buttons: BTN:LEFT | BTN:RIGHT | BTN:PAIR | BTN:HELP";
 
-/// Parses one console line (`BTN:LEFT`, `BTN:RIGHT`, `BTN:PAIR`, `BTN:HELP`), case-insensitively.
+/// Parses one console line (`BTN:LEFT`, `BTN:RIGHT`, `BTN:PAIR`, `BTN:HELP`,
+/// or `TEST:<CHECK>`), case-insensitively.
 pub fn parse_serial_input(line: &str) -> Option<SerialInput> {
     let line = line.trim();
     let (prefix, value) = line.split_once(':')?;
+    if prefix.trim().eq_ignore_ascii_case("TEST") {
+        return Check::parse(value).map(SerialInput::SelfTest);
+    }
     if !prefix.trim().eq_ignore_ascii_case("BTN") {
         return None;
     }
@@ -213,6 +221,15 @@ mod tests {
             Some(SerialInput::Button(ButtonEvent::Right))
         );
         assert_eq!(parse_serial_input("BTN:HELP"), Some(SerialInput::Help));
+        assert_eq!(
+            parse_serial_input("test:all"),
+            Some(SerialInput::SelfTest(Check::All))
+        );
+        assert_eq!(
+            parse_serial_input("TEST: pms"),
+            Some(SerialInput::SelfTest(Check::Pms))
+        );
+        assert_eq!(parse_serial_input("TEST:TOASTER"), None);
         assert_eq!(parse_serial_input("BTN:JUMP"), None);
         assert_eq!(parse_serial_input("PAIR"), None);
         assert_eq!(parse_serial_input(""), None);

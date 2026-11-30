@@ -11,6 +11,7 @@ use esp_idf_svc::{
 
 use crate::sensors::{
     I2cBus, PmReading, Pms5003Command, Pms5003Framer, SensorError, PMS5003_FRAME_LEN,
+    PMS5003_WAKE_GAP_MS,
 };
 
 #[derive(Clone)]
@@ -60,13 +61,19 @@ impl Pms5003 {
 
     /// Starts the fan and laser, asks for active mode, and forgets any bytes
     /// received before, so a frame from before the sleep is never averaged.
+    /// The wake goes twice, spaced out, because the sensor can miss one
+    /// (see `Pms5003Command::Wake`). This blocks the loop for 200 ms.
     /// Asking for active mode every time also brings back a sensor that
     /// somehow ended up in passive mode and went quiet. Readings need 30 s to
     /// settle after this (`docs/datasheets/`, page 10).
     pub fn wake(&mut self) -> Result<(), SensorError> {
         self.uart.clear_rx().map_err(|_| SensorError::Bus)?;
         self.framer = Pms5003Framer::default();
+        let gap = std::time::Duration::from_millis(PMS5003_WAKE_GAP_MS);
         self.send(Pms5003Command::Wake)?;
+        std::thread::sleep(gap);
+        self.send(Pms5003Command::Wake)?;
+        std::thread::sleep(gap);
         self.send(Pms5003Command::ActiveMode)
     }
 

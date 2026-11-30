@@ -22,6 +22,7 @@ use device_rust::{
     event,
     led::{esp::LedHandle, Fault, Pairing, PmsState},
     ota::{self, JobStatus, OtaDecision, StatusReport, VERIFY_DEADLINE_MS},
+    selftest,
     sensors::{
         esp::SharedI2c,
         readings,
@@ -289,6 +290,28 @@ fn main() -> anyhow::Result<()> {
             dirty = true;
         }
 
+        if let Some(check) = selftest::take_request() {
+            selftest::esp::run(
+                check,
+                &mut selftest::esp::Hardware {
+                    i2c: &shared_i2c,
+                    sht30: sht30.as_ref(),
+                    pms5003: &mut pms5003,
+                    display: display.as_mut(),
+                    led: &led,
+                    buttons: &buttons.first,
+                },
+            );
+            // The test leaves the PMS5003 awake. Put it back where the duty
+            // cycle has it; frames from the test never reach the average.
+            if !pms_duty.is_awake() {
+                if let Err(error) = pms5003.sleep() {
+                    log::warn!("PMS5003 sleep failed: {error:?}");
+                }
+            }
+            dirty = true;
+        }
+
         // PM: rest the sensor between bursts and average only settled frames.
         match pms_duty.tick(now_ms) {
             PmsAction::Wake => {
@@ -296,6 +319,12 @@ fn main() -> anyhow::Result<()> {
                     log::warn!("PMS5003 wake failed: {error:?}");
                 }
                 log::info!("PMS5003 awake, warming up");
+            }
+            PmsAction::Rewake => {
+                if let Err(error) = pms5003.wake() {
+                    log::warn!("PMS5003 wake failed: {error:?}");
+                }
+                log::warn!("PMS5003 silent after wake; waking it again");
             }
             PmsAction::Sleep => {
                 if let Err(error) = pms5003.sleep() {
@@ -315,7 +344,11 @@ fn main() -> anyhow::Result<()> {
             PmsAction::Nothing => {}
         }
         if pms_duty.is_awake() {
-            match pms5003.poll() {
+            let polled = pms5003.poll();
+            if !matches!(polled, Ok(None)) {
+                pms_duty.heard();
+            }
+            match polled {
                 Ok(Some(pm)) if pms_duty.counts_frames(now_ms) => {
                     aggregator.add_pm(&pm);
                     latest_pm = Some(pm);

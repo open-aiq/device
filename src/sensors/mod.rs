@@ -94,6 +94,12 @@ const PMS5003_HEADER: [u8; 2] = [0x42, 0x4d];
 /// describe it, but sensors send one after a mode change or a sleep.
 const PMS5003_REPLY_LEN: usize = 8;
 
+/// Pause after each wake command before sending the next command. Found on
+/// the bench: after a 4-minute sleep, wake then active mode back to back left
+/// the sensor silent every time; wake, 100 ms, wake, 100 ms, active mode
+/// woke it every time.
+pub const PMS5003_WAKE_GAP_MS: u64 = 100;
+
 /// A command the PMS5003 accepts over its UART (`docs/datasheets/`,
 /// Appendix II, page 15). The manual lists three: read in passive mode
 /// (`0xe2`), change mode (`0xe1`) and sleep or wake (`0xe4`). There's no
@@ -102,7 +108,10 @@ const PMS5003_REPLY_LEN: usize = 8;
 pub enum Pms5003Command {
     /// Stops the fan and laser.
     Sleep,
-    /// Starts the fan and laser again. Readings need 30 s to settle.
+    /// Starts the fan and laser again. Readings need 30 s to settle. It
+    /// gets no reply, and after a few minutes asleep the sensor drops a
+    /// command that follows it too closely and then stays silent, so send it
+    /// twice with [`PMS5003_WAKE_GAP_MS`] around each.
     Wake,
     /// Sends a frame on its own every 200 ms–2.3 s. The default at power-up.
     ActiveMode,
