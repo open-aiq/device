@@ -27,8 +27,8 @@ pub struct Board {
 
 impl Board {
     pub fn new(pins: Pins, i2c0: I2C0<'static>, uart1: UART1<'static>) -> anyhow::Result<Self> {
-        // WS2812 status LED: D1 on the SMT board and the onboard LED on
-        // DevKitC-1 v1.0 use GPIO 48; DevKitC-1 v1.1 moved it to GPIO 38.
+        // WS2812 status LED: the onboard LED on DevKitC-1 v1.0 uses GPIO 48;
+        // DevKitC-1 v1.1 moved it to GPIO 38.
         // Both get the same frames, and neither pin is used for anything else.
         let led = led::start(pins.gpio48, pins.gpio38);
 
