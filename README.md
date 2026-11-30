@@ -67,16 +67,22 @@ the last burst's PM. If a burst brings no frames, PM shows as missing, a
 can't restart the sensor; it re-sends wake and active mode at every burst,
 which brings back one that went quiet in passive mode.
 
+After a few minutes asleep, the sensor can drop a command sent right after
+wake and then stay silent. So we send wake, wait 100 ms, send it again, wait
+100 ms, then send active mode. If nothing arrives within 5 s, the firmware
+sends that again (up to 3 times a burst) and restarts the warm-up.
+
 The commands come from the manual's Appendix II (page 15). Each is seven
 bytes: `0x42 0x4d`, the command, two data bytes and a 16-bit sum of the rest.
 
 | Command | Bytes | When |
 | --- | --- | --- |
 | Sleep | `42 4d e4 00 00 01 73` | End of each burst |
-| Wake | `42 4d e4 00 01 01 74` | Boot and the start of each burst |
-| Active mode | `42 4d e1 00 01 01 71` | Right after each wake |
+| Wake | `42 4d e4 00 01 01 74` | Boot and the start of each burst, twice, 100 ms apart |
+| Active mode | `42 4d e1 00 01 01 71` | 100 ms after the second wake |
 
-The sensor answers some commands with a short 8-byte reply (length `4`).
+The sensor answers sleep and active mode with a short 8-byte reply (length
+`4`), and wake with nothing.
 The manual doesn't mention it, so the framer drops these instead of reading
 them as a broken frame. The sensor keeps its power when only the ESP32
 restarts, which is why boot sends wake too.
@@ -222,6 +228,32 @@ in for the physical buttons. With `make monitor` open, type a line and press Ent
 Both the UART0 console and the native USB-Serial-JTAG port are read. Build with
 `--no-default-features` to remove the feature.
 
+## Self-test
+
+The same console runs an on-device check of the hardware. It's handy after
+building a board, or when a reading looks wrong and you want to know which
+part is to blame. Type one of these and press Enter:
+
+| Line | What it checks | Takes |
+| --- | --- | --- |
+| `TEST:ALL` | Everything below, in this order | About 1 min |
+| `TEST:I2C` | The SHT30 and OLED each answer at one address | Instant |
+| `TEST:SHT30` | Three reads with good checksums and room-like values | 2 s |
+| `TEST:PMS` | Wake, 5 s of good frames, sleep (5 s quiet), wake again | About 25 s |
+| `TEST:OLED` | Every pixel on, two checkerboards, then a border with `TOP LEFT` | 6 s |
+| `TEST:LED` | Red, green, blue, then white | 6 s |
+| `TEST:BUTTONS` | 2 s with nothing pressed, then asks you to press right, left and pair in turn | Up to 30 s |
+
+Each result prints as a `SELFTEST` line with `PASS`, `FAIL` or `SKIP`, then a
+summary. The OLED and LED can't see themselves, so those checks pass once
+everything is drawn; watch the board and trust your eyes. A button nobody
+presses within 10 s is a `SKIP`, not a failure. A button that reads pressed
+for under 30 ms counts as a glitch and fails `button glitches`, which usually
+means a noisy pin or a bouncy switch.
+
+The main loop pauses while a test runs, and the PMS5003 goes back to its duty
+cycle afterwards. Test frames never reach the uploaded average.
+
 ## Provisioning over BLE
 
 The device is `AirMonitor-XXXX` (last two MAC bytes) and exposes the Nordic UART
@@ -348,22 +380,24 @@ bundle.
 
 For each OLED controller build:
 
-1. Confirm the expected OLED and SHT30 addresses in the boot log.
-2. Confirm temperature and humidity samples every 20 seconds, and that the
+1. Run `TEST:ALL` (see [Self-test](#self-test)), pressing each button when
+   asked, and check there's no `FAIL`.
+2. Confirm the expected OLED and SHT30 addresses in the boot log.
+3. Confirm temperature and humidity samples every 20 seconds, and that the
    PMS5003 logs `awake, warming up` every 5 minutes, then `asleep after N
    frames` 60 seconds later (N is about 13) with the fan audibly stopping.
-3. Confirm `Open AIQ` shows from power-on, and that buttons (or `BTN:LEFT` /
+4. Confirm `Open AIQ` shows from power-on, and that buttons (or `BTN:LEFT` /
    `BTN:RIGHT`) cycle the AQI, readings, and network screens without bounce.
    Check the WiFi icon is struck through with the router off, and that the
    resting heartbeat matches the AQI band's colour.
-4. Confirm BLE is not advertising until `BTN:PAIR` / both-button hold. Confirm
+5. Confirm BLE is not advertising until `BTN:PAIR` / both-button hold. Confirm
    writes before passkey pairing are rejected, and that the passkey shown on
    the OLED or serial log pairs.
-5. Exercise `PING`, fragmented commands, `INFO`, `SCAN`, `LIVE:ON`, `LOAD`,
+6. Exercise `PING`, fragmented commands, `INFO`, `SCAN`, `LIVE:ON`, `LOAD`,
    `SAVE`, and `CLEAR` (bonds removed) over BLE.
-6. Verify bad WiFi credentials leave BLE available, then provision valid ones.
-7. Verify an authenticated upload returns HTTP 201 and survives a reboot.
-8. Disconnect each sensor in turn and verify other services keep running.
-9. Publish a newer release, approve it in the app and verify `succeeded`.
-   Verify that a wrong `sha256` is rejected without switching slots, and that a
-   panicking image rolls back and reports `failed`.
+7. Verify bad WiFi credentials leave BLE available, then provision valid ones.
+8. Verify an authenticated upload returns HTTP 201 and survives a reboot.
+9. Disconnect each sensor in turn and verify other services keep running.
+10. Publish a newer release, approve it in the app and verify `succeeded`.
+    Verify that a wrong `sha256` is rejected without switching slots, and that a
+    panicking image rolls back and reports `failed`.

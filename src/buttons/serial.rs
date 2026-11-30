@@ -8,7 +8,10 @@ use std::sync::mpsc;
 
 use esp_idf_svc::sys;
 
-use crate::buttons::{parse_serial_input, ButtonEvent, ButtonSource, SerialInput, SERIAL_HELP};
+use crate::{
+    buttons::{parse_serial_input, ButtonEvent, ButtonSource, SerialInput, SERIAL_HELP},
+    selftest::{self, TEST_HELP},
+};
 
 const LINE_LIMIT: usize = 64;
 
@@ -25,6 +28,7 @@ impl SerialButtons {
             .stack_size(3 * 1024)
             .spawn(move || reader_loop(sender))?;
         log::info!("{SERIAL_HELP}");
+        log::info!("{TEST_HELP}");
         Ok(Self { receiver })
     }
 }
@@ -112,7 +116,17 @@ fn handle_line(line: &str, sender: &mpsc::Sender<ButtonEvent>) {
             log::info!("serial-buttons: {event:?}");
             let _ = sender.send(event);
         }
-        Some(SerialInput::Help) => log::info!("{SERIAL_HELP}"),
-        None => log::info!("serial-buttons: ignored '{}' ({SERIAL_HELP})", line.trim()),
+        Some(SerialInput::Help) => {
+            log::info!("{SERIAL_HELP}");
+            log::info!("{TEST_HELP}");
+        }
+        Some(SerialInput::SelfTest(check)) => {
+            log::info!("serial-buttons: self-test {check:?} queued");
+            selftest::request(check);
+        }
+        None => log::info!(
+            "serial-buttons: ignored '{}' ({SERIAL_HELP}; {TEST_HELP})",
+            line.trim()
+        ),
     }
 }

@@ -9,6 +9,7 @@ pub mod devlog;
 pub mod display;
 pub mod led;
 pub mod ota;
+pub mod selftest;
 pub mod sensors;
 pub mod storage;
 pub mod telemetry;

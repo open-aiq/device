@@ -18,6 +18,13 @@ pub const PMS_WARM_UP_MS: u64 = 30_000;
 /// sensor's steady 2.3 s output rate, more when the air changes fast.
 pub const PMS_SAMPLE_MS: u64 = 30_000;
 
+/// How long to wait for the first frame after a wake before sending the wake
+/// again. Awake, the sensor sends a frame at least every 2.3 s.
+pub const PMS_REWAKE_AFTER_MS: u64 = 5_000;
+
+/// How many times one burst re-sends the wake before giving up until the next.
+pub const PMS_REWAKES: u32 = 3;
+
 // Checked at compile time, so a future edit can't quietly break them.
 const _: () = assert!(PMS_WARM_UP_MS >= 30_000, "datasheet minimum warm-up");
 const _: () = assert!(
@@ -56,6 +63,8 @@ pub fn pms_phase(ms_since_boot: u64) -> PmsPhase {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PmsAction {
     Wake,
+    /// The sensor stayed silent after a wake; send the wake again.
+    Rewake,
     Sleep,
     Nothing,
 }
@@ -68,6 +77,10 @@ pub enum PmsAction {
 pub struct PmsDutyCycle {
     /// When the sensor was last woken, or `None` while it sleeps.
     awake_since_ms: Option<u64>,
+    /// Whether the sensor has sent anything since it was last woken.
+    heard: bool,
+    /// Wakes re-sent in this burst.
+    rewakes: u32,
 }
 
 impl PmsDutyCycle {
@@ -75,7 +88,14 @@ impl PmsDutyCycle {
     pub fn new_awake(now_ms: u64) -> Self {
         Self {
             awake_since_ms: Some(now_ms),
+            heard: false,
+            rewakes: 0,
         }
+    }
+
+    /// Call whenever the sensor sends something, even a frame that doesn't count.
+    pub fn heard(&mut self) {
+        self.heard = true;
     }
 
     /// Call on every loop tick and carry out the returned action.
@@ -87,7 +107,20 @@ impl PmsDutyCycle {
             }
             (PmsPhase::WarmingUp | PmsPhase::Sampling, None) => {
                 self.awake_since_ms = Some(now_ms);
+                self.heard = false;
+                self.rewakes = 0;
                 PmsAction::Wake
+            }
+            // A wake can get lost (see `Pms5003Command::Wake`). Re-sending it
+            // restarts the warm-up, so a late start never shortens it.
+            (_, Some(since))
+                if !self.heard
+                    && self.rewakes < PMS_REWAKES
+                    && now_ms.saturating_sub(since) >= PMS_REWAKE_AFTER_MS =>
+            {
+                self.awake_since_ms = Some(now_ms);
+                self.rewakes += 1;
+                PmsAction::Rewake
             }
             _ => PmsAction::Nothing,
         }
@@ -118,7 +151,11 @@ mod tests {
         let mut duty = PmsDutyCycle::new_awake(0);
         (0..end_ms)
             .step_by(50)
-            .map(|ms| (ms, duty.tick(ms)))
+            .map(|ms| {
+                // A healthy sensor, which always answers.
+                duty.heard();
+                (ms, duty.tick(ms))
+            })
             .filter(|(_, action)| *action != PmsAction::Nothing)
             .collect()
     }
@@ -133,6 +170,45 @@ mod tests {
                 (PMS_CYCLE_MS + 60_000, PmsAction::Sleep),
             ]
         );
+    }
+
+    #[test]
+    fn rewakes_a_silent_sensor_and_restarts_the_warm_up() {
+        let mut duty = PmsDutyCycle::new_awake(0);
+        assert_eq!(duty.tick(PMS_REWAKE_AFTER_MS - 1), PmsAction::Nothing);
+        assert_eq!(duty.tick(PMS_REWAKE_AFTER_MS), PmsAction::Rewake);
+        assert!(!duty.counts_frames(PMS_WARM_UP_MS));
+        assert!(duty.counts_frames(PMS_REWAKE_AFTER_MS + PMS_WARM_UP_MS));
+        duty.heard();
+        assert_eq!(duty.tick(2 * PMS_REWAKE_AFTER_MS), PmsAction::Nothing);
+    }
+
+    #[test]
+    fn rewakes_a_few_times_per_burst_only() {
+        let mut duty = PmsDutyCycle::new_awake(0);
+        let rewakes = (0..60_000)
+            .step_by(50)
+            .filter(|&ms| duty.tick(ms) == PmsAction::Rewake)
+            .count();
+        assert_eq!(rewakes, PMS_REWAKES as usize);
+        assert_eq!(duty.tick(60_000), PmsAction::Sleep);
+        // The next burst gets its own tries.
+        assert_eq!(duty.tick(PMS_CYCLE_MS), PmsAction::Wake);
+        assert_eq!(
+            duty.tick(PMS_CYCLE_MS + PMS_REWAKE_AFTER_MS),
+            PmsAction::Rewake
+        );
+    }
+
+    #[test]
+    fn a_sensor_that_answers_is_left_alone() {
+        let mut duty = PmsDutyCycle::new_awake(0);
+        duty.heard();
+        let rewakes = (0..60_000)
+            .step_by(50)
+            .filter(|&ms| duty.tick(ms) == PmsAction::Rewake)
+            .count();
+        assert_eq!(rewakes, 0);
     }
 
     #[test]

@@ -155,6 +155,8 @@ pub struct LedStatus {
     pub faults: Faults,
     /// The latest AQI band; it colours the resting heartbeat.
     pub aqi: Option<AqiCategory>,
+    /// A fixed colour from the self-test, shown over everything else.
+    pub test_colour: Option<Rgb>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -204,6 +206,9 @@ pub fn choose(status: &LedStatus, now_ms: u64) -> Pattern {
 
 /// The colour for `status` at `now_ms`.
 pub fn colour(status: &LedStatus, now_ms: u64) -> Rgb {
+    if let Some(rgb) = status.test_colour {
+        return rgb;
+    }
     match choose(status, now_ms) {
         Pattern::Boot => WHITE.at((now_ms * 1_000 / BOOT_FADE_MS) as u32),
         Pattern::Ota => AMBER.at(breathe(now_ms, 2_000)),
@@ -442,5 +447,20 @@ mod tests {
             assert!(c.r <= MAX_LEVEL && c.g <= MAX_LEVEL && c.b <= MAX_LEVEL);
         }
         assert_eq!(BLUE.at(1_000).b, MAX_LEVEL);
+    }
+
+    #[test]
+    fn a_self_test_colour_shows_over_everything() {
+        let status = LedStatus {
+            ota: true,
+            test_colour: Some(Rgb::new(255, 0, 0)),
+            ..LedStatus::default()
+        };
+        assert_eq!(colour(&status, AFTER_BOOT), Rgb::new(255, 0, 0));
+        assert_eq!(
+            colour(&status, 0),
+            Rgb::new(255, 0, 0),
+            "even during the boot fade"
+        );
     }
 }
