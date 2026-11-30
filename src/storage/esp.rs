@@ -1,18 +1,18 @@
-use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition, EspNvs};
+use esp_idf_svc::{
+    nvs::{EspDefaultNvs, EspDefaultNvsPartition, EspNvs},
+    sys::{EspError, ESP_FAIL},
+};
 
-use crate::{config::DeviceConfig, storage::ConfigStore};
+use crate::storage::{KeyValue, RecordStore};
 
-/// Provisioning in NVS namespace `config`.
-///
-/// If the namespace can't be opened, the store still exists: loading gives
-/// an empty config, so the monitor starts unprovisioned and can be paired,
-/// and saving reports the failure.
-pub struct NvsConfigStore {
-    nvs: Option<EspDefaultNvs>,
-}
+/// Provisioning in NVS namespace `config`, as one record (see [`crate::storage`]).
+pub type NvsConfigStore = RecordStore<NvsNamespace>;
 
 impl NvsConfigStore {
-    pub fn new(partition: EspDefaultNvsPartition) -> Self {
+    /// If the namespace can't be opened, the store still exists: loading
+    /// gives an empty config, so the monitor starts unprovisioned and can be
+    /// paired, and saving reports the failure.
+    pub fn open(partition: EspDefaultNvsPartition) -> Self {
         let nvs = match EspNvs::new(partition, "config", true) {
             Ok(nvs) => Some(nvs),
             Err(error) => {
@@ -20,61 +20,38 @@ impl NvsConfigStore {
                 None
             }
         };
-        Self { nvs }
-    }
-
-    fn nvs(&self) -> anyhow::Result<&EspDefaultNvs> {
-        self.nvs
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("config storage unavailable"))
-    }
-
-    /// One saved value, or empty if it can't be read. A bad key costs only
-    /// that setting, never the whole config.
-    fn string(nvs: &EspDefaultNvs, key: &str) -> String {
-        let read = || -> Result<String, esp_idf_svc::sys::EspError> {
-            let length = nvs.str_len(key)?.unwrap_or(1);
-            let mut buffer = vec![0u8; length];
-            Ok(nvs.get_str(key, &mut buffer)?.unwrap_or("").to_owned())
-        };
-        read().unwrap_or_else(|error| {
-            log::warn!(target: "event::config", "couldn't read saved {key}: {error:?}");
-            String::new()
-        })
+        RecordStore::new(NvsNamespace(nvs))
     }
 }
 
-impl ConfigStore for NvsConfigStore {
-    type Error = anyhow::Error;
+/// One NVS namespace, or `None` if it couldn't be opened.
+pub struct NvsNamespace(Option<EspDefaultNvs>);
 
-    fn load(&self) -> Result<DeviceConfig, Self::Error> {
+impl NvsNamespace {
+    fn nvs(&self) -> Result<&EspDefaultNvs, EspError> {
+        self.0
+            .as_ref()
+            .ok_or_else(EspError::from_infallible::<ESP_FAIL>)
+    }
+}
+
+impl KeyValue for NvsNamespace {
+    type Error = EspError;
+
+    fn get(&self, key: &str) -> Result<Option<String>, Self::Error> {
         let nvs = self.nvs()?;
-        Ok(DeviceConfig {
-            ssid: Self::string(nvs, "ssid"),
-            password: Self::string(nvs, "pass"),
-            lat: Self::string(nvs, "lat").parse().unwrap_or_default(),
-            lon: Self::string(nvs, "lon").parse().unwrap_or_default(),
-            device_id: Self::string(nvs, "devid"),
-            device_key: Self::string(nvs, "devkey"),
-        })
+        let Some(length) = nvs.str_len(key)? else {
+            return Ok(None);
+        };
+        let mut buffer = vec![0u8; length.max(1)];
+        Ok(nvs.get_str(key, &mut buffer)?.map(str::to_owned))
     }
 
-    fn save(&self, config: &DeviceConfig) -> Result<(), Self::Error> {
-        config
-            .validate()
-            .map_err(|error| anyhow::anyhow!("invalid device config: {error:?}"))?;
-        let nvs = self.nvs()?;
-        nvs.set_str("ssid", &config.ssid)?;
-        nvs.set_str("pass", &config.password)?;
-        nvs.set_str("lat", &format!("{:.8}", config.lat))?;
-        nvs.set_str("lon", &format!("{:.8}", config.lon))?;
-        nvs.set_str("devid", &config.device_id)?;
-        nvs.set_str("devkey", &config.device_key)?;
-        Ok(())
+    fn set(&self, key: &str, value: &str) -> Result<(), Self::Error> {
+        self.nvs()?.set_str(key, value)
     }
 
-    fn clear(&self) -> Result<(), Self::Error> {
-        self.nvs()?.erase_all()?;
-        Ok(())
+    fn erase_all(&self) -> Result<(), Self::Error> {
+        self.nvs()?.erase_all()
     }
 }

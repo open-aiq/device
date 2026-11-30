@@ -344,6 +344,13 @@ Fields are `null` while a sensor is missing.
 Setters change RAM only; `SAVE` persists them and reconnects WiFi. Credentials
 are written to NVS even when `SAVE_FAILED:WIFI` is returned.
 
+The config lives in NVS namespace `config` as one JSON record (key `cfg`), so a
+power cut can't leave half a config saved. Firmware 0.4.5 and earlier used one
+key per setting. On the first boot after an update, those keys are copied into
+the record. They're kept and refreshed on every `SAVE`, so a rollback to older
+firmware still finds its settings. If a value can't be read, the monitor starts
+without it and logs a `config` event, and you can set it up again over BLE.
+
 ## Backend communication
 
 All device requests send `X-Device-ID`, `X-Device-Key` and
