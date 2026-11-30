@@ -11,6 +11,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::ble::reply;
+
 /// A pending-verify image that cannot upload within this time rolls itself back.
 pub const VERIFY_DEADLINE_MS: u64 = 5 * 60_000;
 
@@ -95,13 +97,69 @@ impl StatusReport<'_> {
     }
 }
 
-/// Reports download progress at most once per 10 % step.
-#[derive(Default)]
+/// How an OTA check ended, for a phone that asked with `OTA:CHECK`. A good
+/// install reboots instead, so it has no outcome.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OtaOutcome {
+    /// No job, or only a status to report for one that already ran.
+    Nothing,
+    /// The owner cancelled the job before or during the download.
+    Cancelled,
+    /// The check or the install failed.
+    Failed,
+}
+
+impl OtaOutcome {
+    /// The line the phone gets.
+    pub fn reply(self) -> &'static str {
+        match self {
+            Self::Nothing | Self::Cancelled => reply::OTA_NONE,
+            Self::Failed => reply::OTA_FAILED,
+        }
+    }
+}
+
+/// HTTP status the backend gives a report for a job that was cancelled or
+/// has already finished.
+pub const JOB_GONE: u16 = 409;
+
+/// Download progress goes to the screen at every 10 % step, and to the
+/// backend at every 25 % step, which is plenty for the app's progress bar.
+pub const SCREEN_STEP_PERCENT: u8 = 10;
+pub const REPORT_STEP_PERCENT: u8 = 25;
+
+/// The install stopped because the job was cancelled.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Cancelled;
+
+impl core::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the update was cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+/// Passes progress on at most once per `step` percent.
 pub struct ProgressThrottle {
+    step: u8,
     last_step: Option<u8>,
 }
 
+impl Default for ProgressThrottle {
+    fn default() -> Self {
+        Self::every(SCREEN_STEP_PERCENT)
+    }
+}
+
 impl ProgressThrottle {
+    pub fn every(step: u8) -> Self {
+        Self {
+            step: step.max(1),
+            last_step: None,
+        }
+    }
+
     pub fn percent(written: u64, total: u64) -> u8 {
         if total == 0 {
             return 0;
@@ -110,7 +168,7 @@ impl ProgressThrottle {
     }
 
     pub fn should_report(&mut self, percent: u8) -> bool {
-        let step = percent / 10;
+        let step = percent / self.step;
         if self.last_step == Some(step) {
             return false;
         }
@@ -264,6 +322,17 @@ mod tests {
         assert_eq!(ProgressThrottle::percent(50, 200), 25);
         assert_eq!(ProgressThrottle::percent(300, 200), 100);
         assert_eq!(ProgressThrottle::percent(1, 0), 0);
+
+        let mut reports = ProgressThrottle::every(REPORT_STEP_PERCENT);
+        let sent = (0..=100).filter(|p| reports.should_report(*p)).count();
+        assert_eq!(sent, 5, "0, 25, 50, 75 and 100");
+    }
+
+    #[test]
+    fn outcomes_answer_the_phone() {
+        assert_eq!(OtaOutcome::Nothing.reply(), "OTA:NONE");
+        assert_eq!(OtaOutcome::Cancelled.reply(), "OTA:NONE");
+        assert_eq!(OtaOutcome::Failed.reply(), "OTA:FAILED");
     }
 
     #[test]

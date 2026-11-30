@@ -10,10 +10,12 @@ use esp_idf_svc::sys;
 
 use crate::{
     buttons::{parse_serial_input, ButtonEvent, ButtonSource, SerialInput, SERIAL_HELP},
+    lines::LineAssembler,
     selftest::{self, TEST_HELP},
 };
 
-const LINE_LIMIT: usize = 64;
+/// Console lines are short; anything longer than this is dropped.
+const LINE_LIMIT: usize = 128;
 
 pub struct SerialButtons {
     receiver: mpsc::Receiver<ButtonEvent>,
@@ -65,8 +67,8 @@ fn install_drivers() {
 }
 
 fn reader_loop(sender: mpsc::Sender<ButtonEvent>) {
-    let mut uart_line = Vec::with_capacity(LINE_LIMIT);
-    let mut usb_line = Vec::with_capacity(LINE_LIMIT);
+    let mut uart_line = LineAssembler::new(LINE_LIMIT).ending_at_cr_too();
+    let mut usb_line = LineAssembler::new(LINE_LIMIT).ending_at_cr_too();
     let mut buffer = [0u8; 32];
     loop {
         let uart_read = unsafe {
@@ -95,18 +97,10 @@ fn reader_loop(sender: mpsc::Sender<ButtonEvent>) {
     }
 }
 
-fn feed(bytes: &[u8], line: &mut Vec<u8>, sender: &mpsc::Sender<ButtonEvent>) {
-    for &byte in bytes {
-        match byte {
-            b'\n' | b'\r' => {
-                if !line.is_empty() {
-                    handle_line(&String::from_utf8_lossy(line), sender);
-                    line.clear();
-                }
-            }
-            _ if line.len() < LINE_LIMIT => line.push(byte),
-            _ => line.clear(),
-        }
+fn feed(bytes: &[u8], lines: &mut LineAssembler, sender: &mpsc::Sender<ButtonEvent>) {
+    // An over-long line is dropped quietly; it can't be a command.
+    for line in lines.push(bytes).unwrap_or_default() {
+        handle_line(&String::from_utf8_lossy(&line), sender);
     }
 }
 

@@ -11,13 +11,15 @@ use esp32_nimble::{
 use esp_idf_svc::sys;
 
 use crate::ble::{
-    notification_chunks, BleEvent, BleTransport, Command, CommandFramer, NUS_RX_UUID,
+    notification_chunks, BleEvent, BleTransport, Command, CommandFramer, DEFAULT_MTU, NUS_RX_UUID,
     NUS_SERVICE_UUID, NUS_TX_UUID, PREFERRED_MTU,
 };
 
 type NotifyFn = dyn Fn(&[u8]) + Send;
 
 const NO_CONNECTION: u16 = u16::MAX;
+/// Pause between notifications, so the phone's stack keeps up.
+const NOTIFY_GAP: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// Parses a UUID at compile time, so a typo fails the build.
 const fn uuid(value: &str) -> BleUuid {
@@ -194,10 +196,10 @@ impl NimbleTransport {
     fn current_mtu(&self) -> u16 {
         let handle = self.conn_handle.load(Ordering::Relaxed);
         if handle == NO_CONNECTION {
-            return 23;
+            return DEFAULT_MTU;
         }
         match unsafe { sys::ble_att_mtu(handle) } {
-            0 => 23,
+            0 => DEFAULT_MTU,
             mtu => mtu,
         }
     }
@@ -209,7 +211,7 @@ impl BleTransport for NimbleTransport {
     fn send_line(&mut self, message: &str) -> Result<(), Self::Error> {
         for chunk in notification_chunks(message, self.current_mtu()) {
             (self.notify)(&chunk);
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(NOTIFY_GAP);
         }
         Ok(())
     }

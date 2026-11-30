@@ -12,6 +12,8 @@ use crate::{
 
 /// Responses larger than this are truncated; device endpoints return small JSON.
 const RESPONSE_LIMIT: usize = 4 * 1024;
+/// Device endpoints answer quickly; give up on one that doesn't.
+const REQUEST_TIMEOUT_SECS: u64 = 15;
 
 pub fn http_client(timeout_secs: u64) -> anyhow::Result<HttpClient<EspHttpConnection>> {
     let http_config = Configuration {
@@ -35,7 +37,7 @@ pub fn request(
     if !config.has_device_credentials() {
         anyhow::bail!("device credentials are not provisioned");
     }
-    let mut client = http_client(15)?;
+    let mut client = http_client(REQUEST_TIMEOUT_SECS)?;
     let content_length = body.map(|value| value.len().to_string());
     let mut headers = vec![
         ("accept", "application/json"),

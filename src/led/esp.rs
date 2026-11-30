@@ -7,7 +7,7 @@
 
 use std::{
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use esp_idf_svc::hal::{
@@ -27,13 +27,12 @@ const FRAME_MS: u32 = 33;
 #[derive(Clone)]
 pub struct LedHandle {
     status: Arc<Mutex<LedStatus>>,
-    epoch: Instant,
 }
 
 impl LedHandle {
-    /// Milliseconds on the LED clock, for timestamps in [`LedStatus`].
+    /// The LED's clock, for timestamps in [`LedStatus`]: [`crate::uptime_ms`].
     pub fn now_ms(&self) -> u64 {
-        self.epoch.elapsed().as_millis() as u64
+        crate::uptime_ms()
     }
 
     pub fn update(&self, change: impl FnOnce(&mut LedStatus)) {
@@ -62,7 +61,6 @@ impl LedHandle {
 pub fn start(pin: impl OutputPin + 'static, alt_pin: impl OutputPin + 'static) -> LedHandle {
     let handle = LedHandle {
         status: Arc::new(Mutex::new(LedStatus::default())),
-        epoch: Instant::now(),
     };
     match spawn(pin, alt_pin, handle.clone()) {
         Ok(()) => log::info!("Status LED started"),

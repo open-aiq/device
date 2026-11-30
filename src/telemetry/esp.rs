@@ -16,15 +16,11 @@ impl TelemetrySink for EspTelemetrySink {
         readings: &SensorReadings,
     ) -> Result<UploadResult, Self::Error> {
         if !config.has_device_credentials() {
-            return Ok(UploadResult::default());
+            return Ok(UploadResult::NOT_SENT);
         }
         let payload = build_payload(readings, config)
             .map_err(|error| anyhow::anyhow!("payload error: {error:?}"))?;
         let response = request(config, Method::Post, DATA_PATH, Some(&payload))?;
-        let code = i32::from(response.status);
-        Ok(UploadResult {
-            ok: code == 201,
-            http_code: code,
-        })
+        Ok(UploadResult::from_status(response.status))
     }
 }
