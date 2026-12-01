@@ -14,6 +14,7 @@ pub struct Aggregator {
     pm1_sum: f64,
     pm25_sum: f64,
     pm10_sum: f64,
+    particles_sum: f64,
     temperature_sum: f64,
     humidity_sum: f64,
     heat_index_sum: f64,
@@ -25,6 +26,7 @@ impl Aggregator {
         self.pm1_sum += f64::from(pm.pm1_0);
         self.pm25_sum += f64::from(pm.pm2_5);
         self.pm10_sum += f64::from(pm.pm10_0);
+        self.particles_sum += f64::from(pm.particles_0_3um);
     }
 
     pub fn add_climate(&mut self, climate: &ClimateReading) {
@@ -46,6 +48,7 @@ impl Aggregator {
             pm1_0: (self.pm1_sum / f64::from(self.pm_count)).round() as u16,
             pm2_5: (self.pm25_sum / f64::from(self.pm_count)).round() as u16,
             pm10_0: (self.pm10_sum / f64::from(self.pm_count)).round() as u16,
+            particles_0_3um: (self.particles_sum / f64::from(self.pm_count)).round() as u16,
         };
         let climate = ClimateReading {
             temperature_c: (self.temperature_sum / f64::from(self.climate_count)) as f32,
@@ -221,6 +224,7 @@ mod tests {
                 pm1_0: 5,
                 pm2_5: pm25,
                 pm10_0: 18,
+                particles_0_3um: 900,
             }),
             Some(ClimateReading {
                 temperature_c: temp,
