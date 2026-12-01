@@ -85,6 +85,8 @@ pub struct ScreenModel<'a> {
     pub overlay: Option<Overlay>,
     /// Whether WiFi and device credentials are provisioned; drives the setup hint.
     pub provisioned: bool,
+    /// The PMS5003 is silent or failing, so no PM reading is on its way.
+    pub pm_fault: bool,
 }
 
 /// Formats a passkey as `123 456` (always six digits).
@@ -225,8 +227,8 @@ const MIDDLE: i32 = WIDTH as i32 / 2;
 /// Left edge of body text on the list screens.
 const MARGIN: i32 = 2;
 
-/// The setup hint: 20 characters, the widest line the list screens take.
-const PAIR_HINT: &str = "Hold both btns: pair";
+/// The setup hint. The list screens fit at most 20 characters.
+const PAIR_HINT: &str = "Hold pair btn 3s";
 
 pub fn render<D>(target: &mut D, model: &ScreenModel<'_>)
 where
@@ -306,6 +308,7 @@ where
     let band = match aqi {
         Some(value) => value.category.label(),
         None if !model.provisioned => PAIR_HINT,
+        None if model.pm_fault => "no PM reading",
         None => "warming up...",
     };
     text(target, band, MIDDLE, 43, SMALL, Alignment::Center);
@@ -699,6 +702,7 @@ mod tests {
             now_ms: 125_000,
             overlay: None,
             provisioned: true,
+            pm_fault: false,
         }
     }
 
@@ -735,8 +739,12 @@ mod tests {
                 Frame::of(&model(screen, Some(sample), &wifi));
                 Frame::of(&model(screen, Some(sample), &offline));
             }
-            // Nothing measured yet, provisioned or not.
+            // Nothing measured yet, provisioned or not, with or without a PM fault.
             Frame::of(&model(screen, None, &wifi));
+            Frame::of(&ScreenModel {
+                pm_fault: true,
+                ..model(screen, None, &wifi)
+            });
             Frame::of(&ScreenModel {
                 ssid: "",
                 last_upload: None,
@@ -836,6 +844,27 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_pms5003_is_not_shown_as_warming_up() {
+        let wifi = online();
+        let warming = Frame::of(&model(Screen::Aqi, None, &wifi));
+        let faulted = Frame::of(&ScreenModel {
+            pm_fault: true,
+            ..model(Screen::Aqi, None, &wifi)
+        });
+        assert_ne!(warming.lit, faulted.lit);
+        // A reading on screen wins over the fault.
+        let sample = readings(5, 0, 24.5);
+        let with_reading = |pm_fault| {
+            Frame::of(&ScreenModel {
+                pm_fault,
+                ..model(Screen::Aqi, Some(&sample), &wifi)
+            })
+            .lit
+        };
+        assert_eq!(with_reading(true), with_reading(false));
+    }
+
+    #[test]
     fn network_screen_skips_upload_failures_before_setup() {
         let wifi = online();
         let failed = Some((UploadResult::default(), 0));
@@ -914,6 +943,14 @@ mod tests {
             println!(
                 "{screen:?}, offline, largest values\n{}",
                 Frame::of(&model(screen, Some(&worst), &offline)).art()
+            );
+            println!(
+                "{screen:?}, no PM reading\n{}",
+                Frame::of(&ScreenModel {
+                    pm_fault: true,
+                    ..home(screen, None, &wifi)
+                })
+                .art()
             );
             println!(
                 "{screen:?}, not set up\n{}",

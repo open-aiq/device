@@ -47,6 +47,8 @@ struct State {
     pairing: PairingWindow,
     live: bool,
     ota_progress: Option<u8>,
+    /// The PMS5003 is silent or failing (LED fault code 1).
+    pm_fault: bool,
 }
 
 /// Side effects the BLE command handler asks the main loop to perform.
@@ -72,16 +74,25 @@ fn main() -> anyhow::Result<()> {
         event!("ota", "image {FIRMWARE_VERSION} pending verification");
     }
 
-    let store = NvsConfigStore::new(nvs_partition.clone())?;
+    // Storage trouble never stops the boot: without a saved config the
+    // monitor starts unprovisioned, and can be paired and set up again.
+    let store = NvsConfigStore::new(nvs_partition.clone());
     if wipe_config_on_boot() {
         log::warn!("WIPE_CONFIG_ON_BOOT=1; clearing saved provisioning");
-        store.clear()?;
+        if let Err(error) = store.clear() {
+            log::error!("Config wipe failed: {error:#}");
+        }
     }
-    let mut device_config = store.load()?;
+    let mut device_config = store.load().unwrap_or_else(|error| {
+        log::error!(target: "event::config", "config not loaded: {error:#}");
+        DeviceConfig::default()
+    });
     if !device_config.has_wifi() {
         if let Some(mock) = mock_provisioning() {
             log::warn!("Seeding empty NVS from development mock provisioning");
-            store.save(&mock)?;
+            if let Err(error) = store.save(&mock) {
+                log::error!("Mock provisioning not saved: {error:#}");
+            }
             device_config = mock;
         }
     }
@@ -90,6 +101,7 @@ fn main() -> anyhow::Result<()> {
     let Board {
         shared_i2c,
         mut pms5003,
+        pms5003_woke,
         buttons: gpio_buttons,
         led,
     } = Board::new(peripherals.pins, peripherals.i2c0, peripherals.uart1)?;
@@ -127,6 +139,7 @@ fn main() -> anyhow::Result<()> {
             now_ms: 0,
             overlay: Some(Overlay::Starting),
             provisioned: false,
+            pm_fault: false,
         };
         if let Err(error) = oled.show(&starting) {
             log::error!("OLED update failed: {error:?}");
@@ -171,6 +184,7 @@ fn main() -> anyhow::Result<()> {
         pairing: PairingWindow::default(),
         live: false,
         ota_progress: None,
+        pm_fault: !pms5003_woke,
     };
     // `None` until the first read, which happens on the first pass.
     let mut last_climate_ms: Option<u64> = None;
@@ -179,7 +193,8 @@ fn main() -> anyhow::Result<()> {
     let mut pms_duty = PmsDutyCycle::new_awake(0);
     let mut burst_frames: u32 = 0;
     // A burst with no frames, or reads failing in a row, lights fault code 1.
-    let mut pms_silent = false;
+    // A wake that failed at boot counts too, until a frame arrives.
+    let mut pms_silent = !pms5003_woke;
     let mut pms_errors: u32 = 0;
     let mut last_upload_tick_ms = 0;
     let mut last_render_ms = 0;
@@ -484,6 +499,12 @@ fn main() -> anyhow::Result<()> {
             pending_verify = false;
         }
 
+        let pm_fault = pms_silent || pms_errors >= 5;
+        if pm_fault != state.pm_fault {
+            state.pm_fault = pm_fault;
+            dirty = true;
+        }
+
         // Keep the pairing countdown ticking on screen.
         if state.pairing.is_open() && now_ms.saturating_sub(last_render_ms) >= 1_000 {
             dirty = true;
@@ -516,7 +537,7 @@ fn main() -> anyhow::Result<()> {
                 PmsState::WarmingUp
             };
             let faults = &mut status.faults;
-            faults.set(Fault::PmsSilent, pms_silent || pms_errors >= 5);
+            faults.set(Fault::PmsSilent, state.pm_fault);
             faults.set(Fault::Sht30, sht30_failed);
             faults.set(Fault::Oled, display.is_none());
             faults.set(Fault::Wifi, device_config.has_wifi() && !wifi_connected);
@@ -745,6 +766,7 @@ fn render(
         now_ms,
         overlay,
         provisioned: config.has_wifi() && config.has_device_credentials(),
+        pm_fault: state.pm_fault,
     }) {
         log::error!("OLED update failed: {error:?}");
     }

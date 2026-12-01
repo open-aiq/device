@@ -42,16 +42,14 @@ pub struct Pms5003 {
 }
 
 impl Pms5003 {
-    /// Takes the sensor's UART and makes sure it's awake and streaming. The
-    /// sensor keeps its power when only the ESP32 restarts (after an update,
-    /// say), so it may still be asleep from before.
-    pub fn new(uart: UartDriver<'static>) -> Result<Self, SensorError> {
-        let mut sensor = Self {
+    /// Takes the sensor's UART. Call [`Pms5003::wake`] next: the sensor
+    /// keeps its power when only the ESP32 restarts (after an update, say),
+    /// so it may still be asleep from before.
+    pub fn new(uart: UartDriver<'static>) -> Self {
+        Self {
             uart,
             framer: Pms5003Framer::default(),
-        };
-        sensor.wake()?;
-        Ok(sensor)
+        }
     }
 
     /// Stops the fan and laser.
