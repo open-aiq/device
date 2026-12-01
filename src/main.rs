@@ -113,7 +113,7 @@ fn main() -> anyhow::Result<()> {
 
     // Storage trouble never stops the boot: without a saved config the
     // monitor starts unprovisioned, and can be paired and set up again.
-    let store = NvsConfigStore::new(nvs_partition.clone());
+    let store = NvsConfigStore::open(nvs_partition.clone());
     let config = load_config(&store);
 
     let Board {
@@ -214,18 +214,18 @@ fn load_config(store: &NvsConfigStore) -> DeviceConfig {
     if wipe_config_on_boot() {
         log::warn!("WIPE_CONFIG_ON_BOOT=1; clearing saved provisioning");
         if let Err(error) = store.clear() {
-            log::error!("Config wipe failed: {error:#}");
+            log::error!("Config wipe failed: {error:?}");
         }
     }
     let mut config = store.load().unwrap_or_else(|error| {
-        log::error!(target: "event::config", "config not loaded: {error:#}");
+        log::error!(target: "event::config", "config not loaded: {error:?}");
         DeviceConfig::default()
     });
     if !config.has_wifi() {
         if let Some(mock) = mock_provisioning() {
             log::warn!("Seeding empty NVS from development mock provisioning");
             if let Err(error) = store.save(&mock) {
-                log::error!("Mock provisioning not saved: {error:#}");
+                log::error!("Mock provisioning not saved: {error:?}");
             }
             config = mock;
         }
