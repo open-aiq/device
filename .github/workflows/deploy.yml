@@ -1,6 +1,7 @@
-# Offer a published firmware release over the air: register its sh1106 OTA
-# image with the backend (POST /firmware/releases). It uses the release's own
-# files and never builds.
+# Offer a published firmware release over the air with `make cd:deploy`
+# (deploy_release in scripts/release.config.sh): it registers the release's
+# sh1106 OTA image with the backend (POST /firmware/releases). It uses the
+# release's own files and never builds.
 #
 # release.yml calls this after a release PR merges into deploy; you can also
 # run it by hand for a tag. Registering a version twice is fine.
@@ -35,32 +36,11 @@ jobs:
     environment: production
     concurrency: production
     steps:
+      - uses: actions/checkout@v4
       - name: Register the sh1106 image
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-          API: ${{ vars.BACKEND_API_URL || 'https://api.air-iq.net/api/v1' }}
-          PUBLISH_TOKEN: ${{ secrets.FIRMWARE_PUBLISH_TOKEN }}
-        run: |
-          image="airmonitor-$TAG-sh1106-ota.bin"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$image" --pattern SHA256SUMS
-          grep " $image\$" SHA256SUMS | sha256sum --check
-          notes="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body | head -c 4000)"
-          jq -n \
-            --arg version "${TAG#v}" \
-            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$image" \
-            --arg sha256 "$(sha256sum "$image" | cut -d' ' -f1)" \
-            --argjson size "$(stat -c %s "$image")" \
-            --arg notes "$notes" \
-            '{version: $version, url: $url, sha256: $sha256, size: $size, notes: $notes}' >body.json
-          status="$(curl --silent --show-error --output response.json --write-out '%{http_code}' \
-            --request POST "$API/firmware/releases" \
-            --header "Authorization: Bearer $PUBLISH_TOKEN" \
-            --header 'Content-Type: application/json' \
-            --data @body.json)"
-          case "$status" in
-            2??) echo "Registered $TAG for over-the-air updates" ;;
-            409) echo "$TAG was already registered" ;;
-            *) cat response.json; echo "::error::The backend answered $status"; exit 1 ;;
-          esac
+          BACKEND_API_URL: ${{ vars.BACKEND_API_URL }}
+          FIRMWARE_PUBLISH_TOKEN: ${{ secrets.FIRMWARE_PUBLISH_TOKEN }}
+        run: make cd:deploy tag="$TAG"

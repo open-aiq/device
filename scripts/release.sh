@@ -14,11 +14,12 @@
 #   2. A temporary worktree at the commit, on a new release/vX.Y.Z branch, with
 #      origin/deploy merged in so the release PR merges cleanly. Your checkout
 #      and its uncommitted work are never touched.
-#   3. The version is set, then `make verify` and the build run in the worktree.
+#   3. The version is set, then `make ci` (the same checks as PRs into main)
+#      and the build run in the worktree.
 #   4. One commit "Release vX.Y.Z: <info>" and an annotated tag vX.Y.Z.
 #   5. Branch and tag are pushed together, then a draft GitHub release gets the
 #      artifacts. Actions opens the PR into deploy; merging it publishes the
-#      release and deploys it.
+#      release and deploys it (`make cd:*`, scripts/cd.sh).
 #
 # DRY_RUN=1 stops after step 4 and deletes the branch and tag again.
 #
@@ -197,8 +198,8 @@ prepare_worktree "$root" "$wt"
 echo "==> Setting the version to $version"
 bump_version "$version"
 
-echo "==> Verifying"
-make verify
+echo "==> Running CI"
+make ci
 
 echo "==> Building"
 mkdir -p "$dist"
