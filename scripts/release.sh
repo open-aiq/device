@@ -1,70 +1,104 @@
 #!/usr/bin/env bash
 #
-# release.sh — cut a firmware release.
+# release.sh — cut a release branch, tag and draft GitHub release.
 #
-# Checks the Open AIQ version registry, runs `make verify`, sets the crate
-# version (reported by the device as FIRMWARE_VERSION), builds images for both
-# OLED controllers, then commits, tags, pushes, and publishes a GitHub release.
+# usage: make release version=<major|minor|patch|x.y.z> info="<1-3 words>" [commit=<sha>]
 #
-# Intended to be run via `make release [version=major|minor|patch|x.y.z]`.
-# Requires an authenticated `gh` CLI, the ESP toolchain, and espflash.
+# Branches: work lands on main through PRs. A release is a release/vX.Y.Z
+# branch made from any commit on main (not only the newest). Merging its PR
+# into deploy is what ships it.
+#
+#   1. Preflight (read-only): you're on main, the commit is on origin/main and
+#      holds everything already on deploy, the version is new and higher, and
+#      its major.minor is in the docs version registry.
+#   2. A temporary worktree at the commit, on a new release/vX.Y.Z branch, with
+#      origin/deploy merged in so the release PR merges cleanly. Your checkout
+#      and its uncommitted work are never touched.
+#   3. The version is set, then `make verify` and the build run in the worktree.
+#   4. One commit "Release vX.Y.Z: <info>" and an annotated tag vX.Y.Z.
+#   5. Branch and tag are pushed together, then a draft GitHub release gets the
+#      artifacts. Actions opens the PR into deploy; merging it publishes the
+#      release and deploys it.
+#
+# DRY_RUN=1 stops after step 4 and deletes the branch and tag again.
+#
+# Per-repo settings and build steps live in scripts/release.config.sh. This
+# file is shared by the backend, frontend, app, device and hardware
+# repositories; keep the copies identical.
 #
 set -euo pipefail
 
 RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
-DIST="${DIST:-dist}"
-CONTROLLERS="${CONTROLLERS:-sh1106 ssd1306}"
-TARGET="xtensa-esp32s3-espidf"
-ELF="target/$TARGET/release/device_rust"
-PARTITIONS="partitions.csv"
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-deploy}"
+REMOTE="${REMOTE:-origin}"
+DRY_RUN="${DRY_RUN:-0}"
 
 die() {
 	echo "error: $*" >&2
 	exit 1
 }
 
-# --- Preflight ---------------------------------------------------------------
+checksums() {
+	(
+		cd "$1"
+		if command -v shasum >/dev/null 2>&1; then
+			shasum -a 256 -- * >SHA256SUMS
+		else
+			sha256sum -- * >SHA256SUMS
+		fi
+	)
+}
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+# Defaults; scripts/release.config.sh overrides what it needs.
+COMPONENT=""
+VERSION_FILES=""
+preflight_extra() { :; }
+prepare_worktree() { :; }
+bump_version() { :; }
+build_artifacts() { die "build_artifacts is not defined in scripts/release.config.sh"; }
+# shellcheck source=/dev/null
+. scripts/release.config.sh
+[ -n "$COMPONENT" ] || die "COMPONENT is not set in scripts/release.config.sh"
+
+# --- 1 · Preflight -----------------------------------------------------------
 
 command -v gh >/dev/null 2>&1 || die "gh CLI not found: https://cli.github.com"
 gh auth status >/dev/null 2>&1 || die "gh not authenticated. Run: gh auth login"
-command -v espflash >/dev/null 2>&1 || die "espflash not found (cargo install espflash)"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [ "$branch" = "$RELEASE_BRANCH" ] ||
-	die "releases must be cut from '$RELEASE_BRANCH' (you are on '$branch')"
-git diff-index --quiet HEAD -- ||
-	die "working tree is dirty; commit or stash changes first"
+	die "run releases from '$RELEASE_BRANCH' (you are on '$branch')"
 
-# Mock builds embed Wi-Fi and device credentials; they must never be released.
-if env | grep -q '^MOCK_'; then
-	die "MOCK_* variables are set; unset them so no credentials are built into the release"
-fi
+echo "==> Fetching $REMOTE"
+git fetch --quiet --tags "$REMOTE" "$RELEASE_BRANCH" "$DEPLOY_BRANCH" ||
+	die "could not fetch $REMOTE/$RELEASE_BRANCH and $REMOTE/$DEPLOY_BRANCH. If there's no $DEPLOY_BRANCH branch yet, create it from the last release tag: git push $REMOTE <last tag>^{commit}:refs/heads/$DEPLOY_BRANCH"
+main_ref="$REMOTE/$RELEASE_BRANCH"
+deploy_ref="$REMOTE/$DEPLOY_BRANCH"
 
-# These are compiled in too. A release must keep its settings and talk to the
-# default backend.
-[ -z "${WIPE_CONFIG_ON_BOOT:-}" ] ||
-	die "WIPE_CONFIG_ON_BOOT is set; unset it so the release doesn't erase settings on every boot"
-[ -z "${BACKEND_BASE_URL:-}" ] ||
-	die "BACKEND_BASE_URL is set; unset it so the release uses the default backend"
+commit="$(git rev-parse --verify --quiet "${RELEASE_COMMIT:-HEAD}^{commit}")" ||
+	die "'${RELEASE_COMMIT}' is not a commit"
+git merge-base --is-ancestor "$commit" "$main_ref" ||
+	die "commit ${commit:0:12} isn't on $main_ref yet; merge its PR (or push it) first"
 
-# --- Determine the next version ----------------------------------------------
+# Everything already shipped must be in the release, so deploy never goes back.
+shipped="$(git merge-base "$deploy_ref" "$main_ref")"
+git merge-base --is-ancestor "$shipped" "$commit" ||
+	die "commit ${commit:0:12} is older than what's on $DEPLOY_BRANCH (${shipped:0:12}); pick a newer commit"
 
-git fetch --tags --quiet
-current="v$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' Cargo.toml | head -1)"
-choice="${1:-${RELEASE_VERSION:-}}"
+# The newest stable tag is the base for major/minor/patch bumps.
+latest="$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
+latest="${latest:-v0.0.0}"
+choice="${RELEASE_VERSION:-}"
 if [ -z "$choice" ]; then
-	read -rp "Current version: $current
+	read -rp "Latest release: $latest
 Bump type or version [major/minor/patch/x.y.z]: " choice
 fi
-
 case "$choice" in
 	major | minor | patch)
-		version="${current#v}"
-		major="${version%%.*}"
-		rest="${version#*.}"
-		minor="${rest%%.*}"
-		patch="${rest#*.}"
-		patch="${patch%%-*}"
+		IFS=. read -r major minor patch <<<"${latest#v}"
 		case "$choice" in
 			major) major=$((major + 1)); minor=0; patch=0 ;;
 			minor) minor=$((minor + 1)); patch=0 ;;
@@ -80,81 +114,147 @@ case "$choice" in
 esac
 version="${next#v}"
 
-git rev-parse "$next" >/dev/null 2>&1 && die "tag $next already exists"
+git rev-parse --quiet --verify "refs/tags/$next" >/dev/null && die "tag $next already exists"
+# x.y.z (without any -pre suffix) must be above the latest stable release.
+core="${version%%-*}"
+newest="$(printf '%s\n%s\n' "$core" "${latest#v}" | sort -V | tail -1)"
+[ "$core" != "${latest#v}" ] && [ "$newest" = "$core" ] ||
+	die "$next isn't higher than the latest release $latest"
+git ls-remote --exit-code --heads "$REMOTE" "release/$next" >/dev/null 2>&1 &&
+	die "branch release/$next already exists on $REMOTE"
+
+info="${RELEASE_INFO:-}"
+if [ -z "$info" ]; then
+	read -rp "Short label for the releases page (1-3 words): " info
+fi
+words="$(wc -w <<<"$info" | tr -d ' ')"
+[ "$words" -ge 1 ] && [ "$words" -le 3 ] || die "info must be 1-3 words (got '$info')"
 
 # Major and minor versions must be registered at docs.air-iq.net/versions.json
 # (open-aiq/docs src/data/versions.json) before they can be released.
-bash scripts/check-version-registry.sh firmware "$next"
+bash scripts/check-version-registry.sh "$COMPONENT" "$next"
 
-read -rp "Release firmware $next from $branch? [y/N]: " confirm
+preflight_extra
+
+echo
+echo "  Component: $COMPONENT"
+echo "  Version:   $next ($info)"
+echo "  Commit:    $(git log -1 --format='%h %s' "$commit")"
+echo "  Branch:    release/$next -> PR into $DEPLOY_BRANCH"
+[ "$DRY_RUN" = 1 ] && echo "  Dry run:   nothing is pushed"
+read -rp "Cut $COMPONENT $next? [y/N]: " confirm
 case "$confirm" in
 	y | Y) ;;
 	*) die "aborted" ;;
 esac
 
-# --- Verify and set the version ----------------------------------------------
+# --- 2 · Worktree and release branch -----------------------------------------
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/release-$COMPONENT.XXXXXX")"
+wt="$tmp/worktree"
+dist="$tmp/dist"
+pushed=0
+
+cleanup() {
+	cd "$root"
+	git worktree remove --force "$wt" >/dev/null 2>&1 || true
+	git branch --quiet -D "release/$next" >/dev/null 2>&1 || true
+	if [ "$pushed" != 1 ]; then
+		git tag --delete "$next" >/dev/null 2>&1 || true
+	fi
+	rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+echo "==> Making release/$next at ${commit:0:12}"
+git worktree add --quiet -b "release/$next" "$wt" "$commit"
+cd "$wt"
+
+if ! git merge-base --is-ancestor "$deploy_ref" HEAD; then
+	echo "==> Merging $DEPLOY_BRANCH so the release PR merges cleanly"
+	if ! git merge --quiet --no-ff --no-commit "$deploy_ref" >/dev/null 2>&1; then
+		for file in $(git diff --name-only --diff-filter=U); do
+			case " $VERSION_FILES " in
+				*" $file "*) git checkout --ours -- "$file" && git add -- "$file" ;;
+				*)
+					git merge --abort
+					die "merging $DEPLOY_BRANCH conflicts in $file. Bring the fix to $RELEASE_BRANCH (merge $DEPLOY_BRANCH into it through a PR), then release again."
+					;;
+			esac
+		done
+	fi
+	if git rev-parse --quiet --verify MERGE_HEAD >/dev/null; then
+		git commit --quiet --no-edit -m "Merge $DEPLOY_BRANCH into release/$next"
+	fi
+	git merge-base --is-ancestor "$deploy_ref" HEAD ||
+		die "could not merge $DEPLOY_BRANCH into release/$next"
+fi
+
+prepare_worktree "$root" "$wt"
+
+# --- 3 · Set the version, verify, build --------------------------------------
+
+echo "==> Setting the version to $version"
+bump_version "$version"
 
 echo "==> Verifying"
 make verify
 
-echo "==> Setting crate version to $version"
-python3 - "$version" <<'PY'
-import re, sys
-path = "Cargo.toml"
-text = open(path).read()
-# Only the [package] version (the first top-level `version =` line).
-text, count = re.subn(r'(?m)^version\s*=\s*"[^"]*"', f'version = "{sys.argv[1]}"', text, count=1)
-if count != 1:
-    sys.exit("no package version line in Cargo.toml")
-open(path, "w").write(text)
-PY
-grep -q "^version = \"$version\"" Cargo.toml || die "could not set the version in Cargo.toml"
+echo "==> Building"
+mkdir -p "$dist"
+build_artifacts "$next" "$dist"
+[ -n "$(ls -A "$dist")" ] || die "the build produced no release files"
+checksums "$dist"
 
-# --- Build images for every OLED controller ----------------------------------
-
-rm -rf "$DIST"
-mkdir -p "$DIST"
-for controller in $CONTROLLERS; do
-	echo "==> Building $next for $controller"
-	OLED_CONTROLLER="$controller" cargo build --release
-	bootloader="$(ls -t target/$TARGET/release/build/esp-idf-sys-*/out/build/bootloader/bootloader.bin 2>/dev/null | head -1)"
-	[ -n "$bootloader" ] || die "bootloader.bin not found in the esp-idf-sys build output"
-
-	# OTA app image: what the device downloads for an over-the-air update.
-	espflash save-image --chip esp32s3 --partition-table "$PARTITIONS" \
-		"$ELF" "$DIST/airmonitor-$next-$controller-ota.bin"
-	# Full flash image (bootloader + partition table + app) for a first USB flash at 0x0.
-	espflash save-image --chip esp32s3 --merge --skip-padding \
-		--bootloader "$bootloader" --partition-table "$PARTITIONS" \
-		"$ELF" "$DIST/airmonitor-$next-$controller-full.bin"
+# The build must only have changed the version files, so the tag matches the
+# commit that was tested.
+for file in $(git status --porcelain --untracked-files=no | cut -c4-); do
+	case " $VERSION_FILES " in
+		*" $file "*) ;;
+		*) die "the build changed $file, which isn't a version file. Commit the fix to $RELEASE_BRANCH first." ;;
+	esac
 done
 
-(
-	cd "$DIST"
-	if command -v shasum >/dev/null 2>&1; then
-		shasum -a 256 -- *.bin >SHA256SUMS
-	else
-		sha256sum -- *.bin >SHA256SUMS
-	fi
-)
-
-# --- Commit, tag, and publish --------------------------------------------------
+# --- 4 · Commit and tag ------------------------------------------------------
 
 echo "==> Committing and tagging $next"
-git add Cargo.toml Cargo.lock
-git commit -m "Release $next"
-git tag -a "$next" -m "Release $next"
-git push --atomic origin "$branch" "$next"
+if [ -n "$VERSION_FILES" ]; then
+	# shellcheck disable=SC2086
+	git add -- $VERSION_FILES
+fi
+git commit --quiet --allow-empty -m "Release $next: $info"
+git tag -a "$next" -m "$info"
 
-echo "==> Creating GitHub release"
-gh release create "$next" \
+if [ "$DRY_RUN" = 1 ]; then
+	echo "==> Dry run: release/$next and $next were made, checked and built, then removed"
+	ls -1 "$dist" | sed 's/^/    /'
+	exit 0
+fi
+
+# --- 5 · Push and draft the release ------------------------------------------
+
+echo "==> Pushing release/$next and $next"
+git push --quiet --atomic "$REMOTE" "release/$next" "refs/tags/$next"
+pushed=1
+
+echo "==> Drafting the GitHub release"
+if ! gh release create "$next" \
+	--draft \
+	--verify-tag \
 	--title "$next" \
-	--target "$branch" \
+	--notes "$info" \
 	--generate-notes \
-	"$DIST"/*
+	"$dist"/* >/dev/null; then
+	# Keep the files, so the draft can be made by hand.
+	kept="${TMPDIR:-/tmp}/$COMPONENT-$next"
+	rm -rf "$kept"
+	mv "$dist" "$kept"
+	die "pushed release/$next and $next, but the draft release failed. Create it with:
+  gh release create $next --draft --verify-tag --title $next --notes \"$info\" --generate-notes $kept/*"
+fi
 
-echo "==> Refreshing the releases page on docs.air-iq.net"
-gh workflow run deploy.yml --repo open-aiq/docs >/dev/null 2>&1 ||
-	echo "warning: could not start the docs deploy; run it from open-aiq/docs Actions so the release is listed" >&2
-
-echo "==> Done: firmware $next published (images in $DIST/)."
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+echo "==> Done: $COMPONENT $next is ready to ship"
+echo "    Actions opens the PR into $DEPLOY_BRANCH in a moment:"
+echo "    https://github.com/$repo/pulls?q=head%3Arelease%2F$next"
+echo "    Merging it publishes the release and deploys it."
