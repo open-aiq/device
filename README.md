@@ -354,7 +354,7 @@ All device requests send `X-Device-ID`, `X-Device-Key` and
 | `POST /data` | Every 10 minutes with the averaged reading (first upload after the first burst, about a minute after boot). It needs at least one PM frame and one SHT30 reading in the window; without both, nothing is sent |
 | `POST /device/logs` | See [Device logs](#device-logs) |
 | `GET /device/ota` | After each successful upload, or on `OTA:CHECK` |
-| `POST /device/ota/status` | During an update: `downloading` (every 10 %), `installing`, `succeeded`, `failed` |
+| `POST /device/ota/status` | During an update: `downloading` (at 0 % and about every 25 %), `installing`, `succeeded`, `failed` |
 
 A `POST /data` body looks like this. `location` is left out until a location
 is set:
@@ -390,8 +390,9 @@ log entries are uploaded.
    `{"data":null}` when nothing is approved.
 3. The device streams the image over HTTPS into the inactive slot, checking size
    and SHA-256. It reports `downloading` progress, activates the slot, reports
-   `installing` and reboots. If the first `downloading` report returns 409, the
-   job was cancelled and the device skips the update.
+   `installing` and reboots. If any `downloading` report returns 409, the job
+   was cancelled: the device stops, keeps its current image and answers a
+   waiting phone with `OTA:NONE`.
 4. The new image stays pending-verify until its first successful upload, which
    needs WiFi and both sensors. It then marks itself valid and reports
    `succeeded`. If that hasn't happened within 5 minutes of boot, the firmware

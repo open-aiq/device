@@ -118,6 +118,42 @@ impl Faults {
     }
 }
 
+/// What the main loop knows about the board, turned into [`Faults`] by
+/// [`Faults::from_health`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Health {
+    pub pms_fault: bool,
+    pub sht30_fault: bool,
+    pub oled_missing: bool,
+    /// WiFi credentials are saved.
+    pub wifi_provisioned: bool,
+    pub wifi_connected: bool,
+    /// A device ID and key are saved.
+    pub has_credentials: bool,
+    pub last_upload_failed: bool,
+    pub ota_unverified: bool,
+}
+
+impl Faults {
+    pub fn from_health(health: Health) -> Self {
+        let mut faults = Self::default();
+        faults.set(Fault::PmsSilent, health.pms_fault);
+        faults.set(Fault::Sht30, health.sht30_fault);
+        faults.set(Fault::Oled, health.oled_missing);
+        faults.set(
+            Fault::Wifi,
+            health.wifi_provisioned && !health.wifi_connected,
+        );
+        // Offline or not set up, a failed upload is expected, not a fault.
+        faults.set(
+            Fault::Upload,
+            health.wifi_connected && health.has_credentials && health.last_upload_failed,
+        );
+        faults.set(Fault::OtaUnverified, health.ota_unverified);
+        faults
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Pairing {
     #[default]
@@ -126,6 +162,16 @@ pub enum Pairing {
     Open,
     /// A phone is connected, or a passkey is on screen.
     Connected,
+}
+
+impl Pairing {
+    pub fn of(open: bool, connected: bool) -> Self {
+        match (open, connected) {
+            (_, true) => Self::Connected,
+            (true, false) => Self::Open,
+            (false, false) => Self::Closed,
+        }
+    }
 }
 
 /// Where the PMS5003 is in its duty cycle.
@@ -138,6 +184,17 @@ pub enum PmsState {
     Sampling,
     /// Fan and laser off.
     Asleep,
+}
+
+impl PmsState {
+    /// `counting` is whether frames go into the average right now.
+    pub fn of(awake: bool, counting: bool) -> Self {
+        match (awake, counting) {
+            (false, _) => Self::Asleep,
+            (true, true) => Self::Sampling,
+            (true, false) => Self::WarmingUp,
+        }
+    }
 }
 
 /// Everything the LED needs to know, copied in by the main loop.
@@ -294,6 +351,47 @@ mod tests {
             provisioned: true,
             ..LedStatus::default()
         }
+    }
+
+    #[test]
+    fn health_maps_to_faults() {
+        assert_eq!(Faults::from_health(Health::default()).first(), None);
+        let offline = Health {
+            wifi_provisioned: true,
+            has_credentials: true,
+            last_upload_failed: true,
+            ..Health::default()
+        };
+        let faults = Faults::from_health(offline);
+        assert!(faults.contains(Fault::Wifi));
+        assert!(
+            !faults.contains(Fault::Upload),
+            "offline uploads aren't news"
+        );
+        let rejected = Faults::from_health(Health {
+            wifi_connected: true,
+            ..offline
+        });
+        assert_eq!(rejected.first(), Some(Fault::Upload));
+        let everything = Faults::from_health(Health {
+            pms_fault: true,
+            sht30_fault: true,
+            oled_missing: true,
+            ota_unverified: true,
+            ..offline
+        });
+        assert_eq!(everything.first(), Some(Fault::PmsSilent));
+        assert!(everything.contains(Fault::OtaUnverified));
+    }
+
+    #[test]
+    fn pairing_and_pms_states_follow_the_main_loop() {
+        assert_eq!(Pairing::of(false, false), Pairing::Closed);
+        assert_eq!(Pairing::of(true, false), Pairing::Open);
+        assert_eq!(Pairing::of(true, true), Pairing::Connected);
+        assert_eq!(PmsState::of(false, true), PmsState::Asleep);
+        assert_eq!(PmsState::of(true, false), PmsState::WarmingUp);
+        assert_eq!(PmsState::of(true, true), PmsState::Sampling);
     }
 
     #[test]

@@ -7,8 +7,11 @@ use crate::{
         esp::{http_client, request},
         Method, OTA_PATH, OTA_STATUS_PATH,
     },
-    ota::{parse_check_response, ImageVerifier, OtaJob, ProgressThrottle, StatusReport},
+    ota::{parse_check_response, Cancelled, ImageVerifier, OtaJob, ProgressThrottle, StatusReport},
 };
+
+/// The image download streams for a while; this is the timeout per read.
+const DOWNLOAD_TIMEOUT_SECS: u64 = 30;
 
 /// True when the running image was just installed and has not confirmed itself yet.
 pub fn running_image_pending_verify() -> bool {
@@ -68,9 +71,10 @@ pub fn report(config: &DeviceConfig, status: &StatusReport<'_>) -> Option<u16> {
 }
 
 /// Streams the image into the inactive slot, verifies it and sets it as the boot slot.
-/// The caller reboots afterwards. `on_progress` receives 0–100 at 10 % steps.
-pub fn install(job: &OtaJob, on_progress: &mut dyn FnMut(u8)) -> anyhow::Result<()> {
-    let mut client: HttpClient<_> = http_client(30)?;
+/// The caller reboots afterwards. `on_progress` receives 0–100 at 10 % steps,
+/// and returns `false` to stop: the install then fails with [`Cancelled`].
+pub fn install(job: &OtaJob, on_progress: &mut dyn FnMut(u8) -> bool) -> anyhow::Result<()> {
+    let mut client: HttpClient<_> = http_client(DOWNLOAD_TIMEOUT_SECS)?;
     let mut response = client.get(&job.url)?.submit()?;
     if response.status() != 200 {
         anyhow::bail!("image download returned HTTP {}", response.status());
@@ -91,8 +95,8 @@ pub fn install(job: &OtaJob, on_progress: &mut dyn FnMut(u8)) -> anyhow::Result<
             .map_err(|error| anyhow::anyhow!("image verify: {error:?}"))?;
         update.write(&buffer[..read])?;
         let percent = ProgressThrottle::percent(written, job.size);
-        if throttle.should_report(percent) {
-            on_progress(percent);
+        if throttle.should_report(percent) && !on_progress(percent) {
+            return Err(Cancelled.into());
         }
     }
     // Dropping `update` on any error above aborts the OTA and leaves the boot slot unchanged.

@@ -141,9 +141,100 @@ impl PmsDutyCycle {
     }
 }
 
+/// Failed reads in a row that count as a fault, even mid-burst.
+pub const PMS_ERRORS_FOR_FAULT: u32 = 5;
+
+/// Whether the PMS5003 is delivering. A burst with no frames, or reads
+/// failing in a row, is a fault: LED code 1 and `no PM reading` on screen.
+#[derive(Debug, Default)]
+pub struct PmsHealth {
+    burst_frames: u32,
+    silent: bool,
+    errors: u32,
+}
+
+impl PmsHealth {
+    /// `woke` is whether the boot-time wake reached the sensor; if not, it
+    /// counts as silent until a frame arrives.
+    pub fn new(woke: bool) -> Self {
+        Self {
+            silent: !woke,
+            ..Self::default()
+        }
+    }
+
+    /// A frame that went into the average.
+    pub fn counted_frame(&mut self) {
+        self.burst_frames += 1;
+        self.silent = false;
+        self.errors = 0;
+    }
+
+    /// A good frame during the warm-up, which doesn't count yet.
+    pub fn settling_frame(&mut self) {
+        self.errors = 0;
+    }
+
+    pub fn read_failed(&mut self) {
+        self.errors = self.errors.saturating_add(1);
+    }
+
+    /// The burst is over: returns how many frames it counted. A burst with
+    /// none marks the sensor silent.
+    pub fn burst_ended(&mut self) -> u32 {
+        let frames = core::mem::take(&mut self.burst_frames);
+        if frames == 0 {
+            self.silent = true;
+        }
+        frames
+    }
+
+    pub fn faulted(&self) -> bool {
+        self.silent || self.errors >= PMS_ERRORS_FOR_FAULT
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_faults_on_an_empty_burst_until_a_frame_counts() {
+        let mut health = PmsHealth::new(true);
+        assert!(!health.faulted());
+        health.settling_frame();
+        assert_eq!(health.burst_ended(), 0);
+        assert!(health.faulted(), "frames during the warm-up don't count");
+        health.counted_frame();
+        assert!(!health.faulted());
+        health.counted_frame();
+        assert_eq!(health.burst_ended(), 2);
+        assert!(!health.faulted());
+    }
+
+    #[test]
+    fn health_faults_on_errors_in_a_row() {
+        let mut health = PmsHealth::new(true);
+        for _ in 1..PMS_ERRORS_FOR_FAULT {
+            health.read_failed();
+        }
+        assert!(!health.faulted());
+        health.settling_frame();
+        for _ in 0..PMS_ERRORS_FOR_FAULT {
+            health.read_failed();
+        }
+        assert!(health.faulted());
+        health.counted_frame();
+        assert!(!health.faulted());
+    }
+
+    #[test]
+    fn a_failed_boot_wake_is_a_fault_until_a_frame_counts() {
+        let mut health = PmsHealth::new(false);
+        assert!(health.faulted());
+        health.counted_frame();
+        assert!(!health.faulted());
+    }
 
     /// Runs the duty cycle from boot in 50 ms loop ticks and records each
     /// wake or sleep with its time.

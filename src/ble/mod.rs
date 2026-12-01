@@ -1,13 +1,18 @@
+pub mod handler;
 pub mod wire;
 
 pub use wire::{command, reply, ErrorCode};
+
+use crate::lines::LineAssembler;
 
 pub const NUS_SERVICE_UUID: &str = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 pub const NUS_RX_UUID: &str = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
 pub const NUS_TX_UUID: &str = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 pub const RX_BUFFER_LIMIT: usize = 512;
+/// The ATT MTU before the phone and device agree on a bigger one.
+pub const DEFAULT_MTU: u16 = 23;
 /// Notification payload for the default 23-byte ATT MTU; larger MTUs use `mtu - 3`.
-pub const NOTIFICATION_PAYLOAD: usize = 20;
+pub const NOTIFICATION_PAYLOAD: usize = DEFAULT_MTU as usize - 3;
 /// MTU the device asks for after connecting.
 pub const PREFERRED_MTU: u16 = 247;
 
@@ -107,40 +112,34 @@ pub fn parse_command(value: &str) -> Command {
     }
 }
 
-#[derive(Default)]
+/// Turns BLE writes into commands.
 pub struct CommandFramer {
-    buffer: Vec<u8>,
+    lines: LineAssembler,
+}
+
+impl Default for CommandFramer {
+    fn default() -> Self {
+        Self {
+            lines: LineAssembler::new(RX_BUFFER_LIMIT),
+        }
+    }
 }
 
 impl CommandFramer {
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<Command>, FrameError> {
-        self.buffer.extend_from_slice(bytes);
-        if self.buffer.len() > RX_BUFFER_LIMIT {
-            self.buffer.clear();
-            return Err(FrameError::TooLong);
-        }
-        let mut commands = Vec::new();
-        while let Some(newline) = self.buffer.iter().position(|byte| *byte == b'\n') {
-            let mut line: Vec<u8> = self.buffer.drain(..=newline).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
-            }
-            if line.is_empty() {
-                continue;
-            }
-            // A bad line is reported in place, so the commands around it
-            // still run.
-            commands.push(match std::str::from_utf8(&line) {
+        let lines = self.lines.push(bytes).map_err(|_| FrameError::TooLong)?;
+        // A bad line is reported in place, so the commands around it still run.
+        Ok(lines
+            .iter()
+            .map(|line| match std::str::from_utf8(line) {
                 Ok(value) => parse_command(value),
                 Err(_) => Command::ProtocolError(FrameError::Utf8),
-            });
-        }
-        Ok(commands)
+            })
+            .collect())
     }
 
     pub fn clear(&mut self) {
-        self.buffer.clear();
+        self.lines.clear();
     }
 }
 

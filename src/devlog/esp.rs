@@ -15,15 +15,11 @@ use crate::{
 static CONSOLE: EspIdfLogger = EspIdfLogger::new(());
 static LOGGER: OnceLock<CaptureLogger> = OnceLock::new();
 
-fn uptime_ms() -> u64 {
-    (unsafe { sys::esp_timer_get_time() } / 1_000) as u64
-}
-
 /// Installs the capturing logger. Call first thing in `main`.
 pub fn init() {
     let logger = LOGGER.get_or_init(|| CaptureLogger {
         inner: &CONSOLE,
-        uptime_ms,
+        uptime_ms: crate::uptime_ms,
         boot_count: AtomicU32::new(0),
     });
     if log::set_logger(logger).is_ok() {
@@ -89,9 +85,12 @@ fn reset_reason() -> &'static str {
     }
 }
 
+/// Batches one flush sends at most, so a full buffer can't hold up the loop.
+const FLUSH_BATCHES: usize = 3;
+
 /// Uploads buffered entries in batches; entries are only removed after a 2xx response.
 pub fn flush(config: &DeviceConfig) {
-    for _ in 0..3 {
+    for _ in 0..FLUSH_BATCHES {
         let batch = match BUFFER.lock() {
             Ok(buffer) => buffer.batch_payload(),
             Err(_) => return,

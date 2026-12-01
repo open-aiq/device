@@ -4,6 +4,7 @@ use crate::{
     aqi::compute_us_aqi,
     config::DeviceConfig,
     sensors::{ClimateReading, PmReading, SensorReadings},
+    UPLOAD_INTERVAL_MS,
 };
 
 #[derive(Default)]
@@ -162,10 +163,39 @@ pub enum PayloadError {
     Serialize,
 }
 
+/// How an upload went. `http_code` is the HTTP status, `0` when nothing was
+/// sent (offline or not set up) and `-1` when the request got no answer.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct UploadResult {
     pub ok: bool,
     pub http_code: i32,
+}
+
+impl UploadResult {
+    /// Nothing was sent.
+    pub const NOT_SENT: Self = Self {
+        ok: false,
+        http_code: 0,
+    };
+    /// The request never got an answer.
+    pub const NO_ANSWER: Self = Self {
+        ok: false,
+        http_code: -1,
+    };
+
+    /// The backend answered `status`; only 201 Created means it was stored.
+    pub fn from_status(status: u16) -> Self {
+        Self {
+            ok: status == 201,
+            http_code: i32::from(status),
+        }
+    }
+}
+
+/// Whether an upload is due at `now_ms`, given when the last one was tried.
+/// `None` (after boot or a new setup) means as soon as there's something to send.
+pub fn upload_due(last_try_ms: Option<u64>, now_ms: u64) -> bool {
+    last_try_ms.is_none_or(|at| now_ms.saturating_sub(at) >= UPLOAD_INTERVAL_MS)
 }
 
 pub trait TelemetrySink {
@@ -198,6 +228,17 @@ mod tests {
                 heat_index_c: temp,
             }),
         )
+    }
+
+    #[test]
+    fn upload_results_and_timing() {
+        assert!(UploadResult::from_status(201).ok);
+        assert_eq!(UploadResult::from_status(500).http_code, 500);
+        assert!(!UploadResult::from_status(200).ok);
+        assert_eq!(UploadResult::NOT_SENT, UploadResult::default());
+        assert!(upload_due(None, 0));
+        assert!(!upload_due(Some(1_000), 1_000 + UPLOAD_INTERVAL_MS - 1));
+        assert!(upload_due(Some(1_000), 1_000 + UPLOAD_INTERVAL_MS));
     }
 
     #[test]

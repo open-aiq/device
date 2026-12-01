@@ -12,9 +12,12 @@ pub trait I2cBus: Send + Sync {
     }
 }
 
-/// Every address that answers on the I2C bus, in the range devices may use.
+/// The 7-bit addresses devices may use; the rest are reserved.
+const I2C_DEVICE_ADDRESSES: core::ops::RangeInclusive<u8> = 0x08..=0x77;
+
+/// Every address that answers on the I2C bus.
 pub fn scan_i2c(bus: &impl I2cBus) -> Vec<u8> {
-    (0x08..=0x77)
+    I2C_DEVICE_ADDRESSES
         .filter(|address| bus.probe(*address))
         .collect()
 }
