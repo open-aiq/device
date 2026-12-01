@@ -241,7 +241,7 @@ Everything is built on your Mac:
 2. **A release branch.** A temporary worktree at that commit, on
    `release/vX.Y.Z`, with `deploy` merged in so the PR merges cleanly. Your
    checkout and its uncommitted work aren't touched.
-3. **Build.** The crate version (what a monitor reports as its firmware version) is set, then `make verify`, then both OLED builds. It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL` set, so no development settings end up in a release.
+3. **Build.** The crate version (what a monitor reports as its firmware version) is set, then `make ci`, then both OLED builds. It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL` set, so no development settings end up in a release.
 4. **Tag and draft.** One commit, `Release vX.Y.Z: <info>`, and an annotated
    tag. Branch and tag are pushed together, and a draft GitHub release gets
    the files plus `SHA256SUMS`.
@@ -259,6 +259,12 @@ Each release carries, per controller:
 | `airmonitor-<version>-<controller>-ota.bin` | The app image a monitor downloads for an over-the-air update |
 | `airmonitor-<version>-<controller>-full.bin` | Bootloader, partition table and app in one, for a first USB flash at `0x0` |
 | `SHA256SUMS` | Checksums for every image |
+
+Every stage runs through make, so Actions and your Mac run the same
+thing. `make ci` is what every PR into `main` has to pass
+(`make ci:<step>` runs one step), and `make release` runs it too. After
+the tag, Actions runs the `make cd:*` targets from
+[`scripts/cd.mk`](scripts/cd.mk); `make help` lists them.
 
 `DRY_RUN=1 make release ...` runs every step up to the tag, then throws it
 away. [`scripts/release.sh`](scripts/release.sh) is the same in every Open AIQ
