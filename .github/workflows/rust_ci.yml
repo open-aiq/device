@@ -15,6 +15,9 @@ jobs:
   host:
     name: Host quality gates
     runs-on: ubuntu-latest
+    # A PR from deploy is the back-merge after a release; that code was
+    # already checked, so skip it.
+    if: github.head_ref != 'deploy'
     env:
       # rust-toolchain.toml pins the Xtensa "esp" toolchain for firmware builds;
       # the host library checks run on stable.
@@ -33,6 +36,9 @@ jobs:
   firmware:
     name: ESP32-S3 (${{ matrix.oled }})
     runs-on: ubuntu-latest
+    # A PR from deploy is the back-merge after a release; that code was
+    # already checked, so skip it.
+    if: github.head_ref != 'deploy'
     strategy:
       fail-fast: false
       matrix:

@@ -3,9 +3,9 @@
 # run these to ship it. Shared by the backend, frontend, app, device and
 # hardware repositories; keep the copies identical.
 
-.PHONY: cd cd\:pr cd\:guard cd\:publish cd\:deploy cd\:docs cd\:cleanup cd\:discard
+.PHONY: cd cd\:pr cd\:guard cd\:publish cd\:deploy cd\:docs cd\:cleanup cd\:backmerge cd\:discard
 
-## cd: Ship the release merged into deploy: cd:publish, cd:deploy, cd:docs, cd:cleanup
+## cd: Ship the release merged into deploy: cd:publish, cd:deploy, cd:docs, cd:cleanup, cd:backmerge
 cd:
 	@bash scripts/cd.sh ship
 
@@ -32,6 +32,10 @@ cd\:docs:
 ## cd:cleanup: Delete a shipped release branch — make cd:cleanup tag=vX.Y.Z
 cd\:cleanup:
 	@bash scripts/cd.sh cleanup "$(tag)"
+
+## cd:backmerge: Merge deploy back into main without running CI — make cd:backmerge tag=vX.Y.Z
+cd\:backmerge:
+	@bash scripts/cd.sh backmerge "$(tag)"
 
 ## cd:discard: Drop a closed release PR's draft release and branch — make cd:discard branch=release/vX.Y.Z
 cd\:discard:
