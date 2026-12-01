@@ -7,7 +7,8 @@
 #   PR into deploy       -> make cd:guard (release-guard, a required check on
 #                           deploy)
 #   merge into deploy    -> make cd:publish, cd:deploy (deploy.yml), cd:docs
-#                           and cd:cleanup
+#                           and cd:cleanup (not when the deploy branch is
+#                           first created)
 #   PR closed unmerged   -> make cd:discard deletes the draft release and the
 #                           branch; the tag stays, so that version is never
 #                           reused
@@ -68,7 +69,11 @@ jobs:
 
   ship:
     name: Publish the release
-    if: github.event_name == 'push' && github.ref_name == 'deploy'
+    # Creating the deploy branch is a push too, but there's no release
+    # merge to ship yet.
+    if: >-
+      github.event_name == 'push' && github.ref_name == 'deploy' &&
+      !github.event.created
     runs-on: ubuntu-latest
     concurrency: ship
     outputs:
