@@ -29,7 +29,13 @@ preflight_extra() {
 
 # Share the ESP-IDF download and the build cache with your checkout, so the
 # worktree doesn't fetch and compile everything from scratch.
+# CLEAN=1 make release skips this and builds from scratch in the worktree,
+# downloading ESP-IDF again (slow, but nothing cached can hide a problem).
 prepare_worktree() {
+	if [ "${CLEAN:-0}" = 1 ]; then
+		echo "==> CLEAN=1: building from scratch, without your build cache"
+		return 0
+	fi
 	mkdir -p "$1/.embuild" "$1/target"
 	ln -s "$1/.embuild" "$2/.embuild"
 	ln -s "$1/target" "$2/target"
@@ -65,4 +71,39 @@ build_artifacts() {
 			--bootloader "$bootloader" --partition-table "$PARTITIONS" \
 			"$ELF" "$out/airmonitor-$next-$controller-full.bin"
 	done
+}
+
+# make cd:deploy: offer a published release over the air by registering its
+# sh1106 OTA image with the backend (POST /firmware/releases). It uses the
+# release's own files and never builds; registering a version twice is fine.
+# The backend keeps one image per version, so ssd1306 boards still get their
+# image registered by hand.
+#
+# Needs FIRMWARE_PUBLISH_TOKEN (the backend's). BACKEND_API_URL overrides
+# https://api.air-iq.net/api/v1.
+deploy_release() {
+	local tag="$1" work="$2" image="airmonitor-$1-sh1106-ota.bin" repo api status
+	[ -n "${FIRMWARE_PUBLISH_TOKEN:-}" ] || die "FIRMWARE_PUBLISH_TOKEN is not set"
+	api="${BACKEND_API_URL:-https://api.air-iq.net/api/v1}"
+	repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+	gh release download "$tag" --dir "$work" --pattern "$image" --pattern SHA256SUMS
+	(cd "$work" && grep " $image\$" SHA256SUMS | shasum -a 256 --check) ||
+		die "$image doesn't match its SHA256SUMS"
+	jq -n \
+		--arg version "${tag#v}" \
+		--arg url "https://github.com/$repo/releases/download/$tag/$image" \
+		--arg sha256 "$(shasum -a 256 "$work/$image" | cut -d' ' -f1)" \
+		--argjson size "$(wc -c <"$work/$image" | tr -d ' ')" \
+		--arg notes "$(gh release view "$tag" --json body --jq .body | head -c 4000)" \
+		'{version: $version, url: $url, sha256: $sha256, size: $size, notes: $notes}' >"$work/body.json"
+	status="$(curl --silent --show-error --output "$work/response.json" --write-out '%{http_code}' \
+		--request POST "$api/firmware/releases" \
+		--header "Authorization: Bearer $FIRMWARE_PUBLISH_TOKEN" \
+		--header 'Content-Type: application/json' \
+		--data @"$work/body.json")"
+	case "$status" in
+		2??) echo "Registered $tag for over-the-air updates" ;;
+		409) echo "$tag was already registered" ;;
+		*) cat "$work/response.json"; die "the backend answered $status" ;;
+	esac
 }

@@ -1,9 +1,18 @@
+# Checks every PR into main with the host steps of `make ci`: formatting,
+# the library tests and Clippy on the library. They need no ESP toolchain,
+# so they're quick and don't depend on large downloads.
+#
+# The firmware itself (both OLED builds) is built on your Mac: `make ci` and
+# `make release` run `make ci:firmware`. To build it online anyway, run the
+# Firmware build workflow (firmware.yml) by hand.
+#
+# It doesn't run on pushes to main (the PR already checked that code) or on
+# release PRs into deploy (make release ran the full `make ci` on them).
 name: Continuous Integration
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 env:
@@ -13,40 +22,20 @@ jobs:
   host:
     name: Host quality gates
     runs-on: ubuntu-latest
+    # A PR from deploy is the back-merge after a release; that code was
+    # already checked, so skip it.
+    if: github.head_ref != 'deploy'
     env:
       # rust-toolchain.toml pins the Xtensa "esp" toolchain for firmware builds;
       # the host library checks run on stable.
       RUSTUP_TOOLCHAIN: stable
+      HOST_TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo test --lib --target x86_64-unknown-linux-gnu
-      - run: cargo clippy --lib --target x86_64-unknown-linux-gnu -- -D warnings
-
-  firmware:
-    name: ESP32-S3 (${{ matrix.oled }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        oled: [sh1106, ssd1306]
-    env:
-      OLED_CONTROLLER: ${{ matrix.oled }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: esp-rs/xtensa-toolchain@v1.6
-        # espup asks the GitHub API for the latest toolchain; without a token
-        # it shares the runner's anonymous rate limit and can fail.
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          default: true
-          buildtargets: esp32s3
-          ldproxy: true
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -- -D warnings
-      - run: cargo build --release
+      - run: make ci:format
+      - run: make ci:test
+      - run: make ci:lint

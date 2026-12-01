@@ -189,10 +189,17 @@ make verify
 
 Need a fresh start? `make clean` deletes `target/`, `dist/` and `.embuild/`
 (about 8 GB). The next build downloads ESP-IDF again, so it takes a while.
+`make ci:clean` does the same for `target/` and `.embuild/`, then runs
+`make ci`, so you know nothing cached is hiding a problem.
 
 Use `HOST_TARGET=x86_64-unknown-linux-gnu` on Linux. `cargo fmt` rewrites source;
-CI uses `cargo fmt -- --check`. Clippy uses `-D warnings`. Host tests cover the
-portable library and separate ESP32-S3 jobs compile both OLED selections.
+CI uses `cargo fmt -- --check`. Clippy uses `-D warnings`.
+
+Online CI runs only the host steps (`ci:format`, `ci:test`, `ci:lint`) on PRs
+into `main`. They need no ESP toolchain, so they're quick and don't trip over
+large downloads. The firmware for both OLEDs is built on your Mac, by
+`make ci` and `make release`. To build it online anyway, run the **Firmware
+build** workflow from the Actions tab.
 
 Flash only when hardware is attached:
 
@@ -241,7 +248,7 @@ Everything is built on your Mac:
 2. **A release branch.** A temporary worktree at that commit, on
    `release/vX.Y.Z`, with `deploy` merged in so the PR merges cleanly. Your
    checkout and its uncommitted work aren't touched.
-3. **Build.** The crate version (what a monitor reports as its firmware version) is set, then `make verify`, then both OLED builds. It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL` set, so no development settings end up in a release.
+3. **Build.** The crate version (what a monitor reports as its firmware version) is set, then `make ci`, then both OLED builds. It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL` set, so no development settings end up in a release.
 4. **Tag and draft.** One commit, `Release vX.Y.Z: <info>`, and an annotated
    tag. Branch and tag are pushed together, and a draft GitHub release gets
    the files plus `SHA256SUMS`.
@@ -259,6 +266,19 @@ Each release carries, per controller:
 | `airmonitor-<version>-<controller>-ota.bin` | The app image a monitor downloads for an over-the-air update |
 | `airmonitor-<version>-<controller>-full.bin` | Bootloader, partition table and app in one, for a first USB flash at `0x0` |
 | `SHA256SUMS` | Checksums for every image |
+
+Every stage runs through make, so Actions and your Mac run the same
+thing. `make release` runs the full `make ci`, firmware builds included,
+and PRs into `main` run its host steps online (`make ci:<step>` runs one
+step). The release reuses your build cache; `CLEAN=1 make release` builds
+from scratch instead, downloading ESP-IDF again. After
+the tag, Actions runs the `make cd:*` targets from
+[`scripts/cd.mk`](scripts/cd.mk); `make help` lists them.
+
+Once a release ships, Actions merges `deploy` back into `main`
+(`make cd:backmerge`), so `main` has the release commit and the next
+release merges cleanly. Its message carries `[skip ci]`, so CI doesn't run
+again on code it already checked.
 
 `DRY_RUN=1 make release ...` runs every step up to the tag, then throws it
 away. [`scripts/release.sh`](scripts/release.sh) is the same in every Open AIQ
