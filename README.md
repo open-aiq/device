@@ -221,19 +221,50 @@ and prints the size and SHA-256 that a firmware release is published with.
 
 ### Releases
 
-`make release [version=major|minor|patch|x.y.z]` cuts a release from `main`. It
-checks the version registry, runs `make verify`, sets the crate version, builds
-both OLED variants, then commits, tags, pushes and publishes a GitHub release.
-It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL`
-set, so no development settings end up in a release.
+`main` only takes PRs, and nothing on it ships by itself. A release is a
+branch: `make release` cuts `release/vX.Y.Z`, and merging its PR into `deploy`
+ships it.
 
-Each release carries, per controller, in `dist/`:
+```sh
+make release version=patch info="PMS wake"
+make release version=0.4.7 info="PMS wake" commit=abc1234   # an older commit on main
+```
+
+Everything is built on your Mac:
+
+1. **Checks.** You're on `main`, the commit is on `origin/main` and holds
+   everything already on `deploy`, the version is new and higher, and its
+   major.minor is in the docs
+   [version registry](https://docs.air-iq.net/versions.json). A new major or
+   minor has to be registered there first. `info` is the 1-3 word label on the
+   releases page.
+2. **A release branch.** A temporary worktree at that commit, on
+   `release/vX.Y.Z`, with `deploy` merged in so the PR merges cleanly. Your
+   checkout and its uncommitted work aren't touched.
+3. **Build.** The crate version (what a monitor reports as its firmware version) is set, then `make verify`, then both OLED builds. It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL` set, so no development settings end up in a release.
+4. **Tag and draft.** One commit, `Release vX.Y.Z: <info>`, and an annotated
+   tag. Branch and tag are pushed together, and a draft GitHub release gets
+   the files plus `SHA256SUMS`.
+
+Actions then opens the PR into `deploy`, and its `release-guard` check makes
+sure it's a clean release. Merge it with **Create a merge commit**: that
+publishes the release, registers the sh1106 OTA image with the backend so owners can approve the update (ssd1306 images are still registered by hand, since the backend keeps one image per version), and tells the docs site, which lists the release
+with its label. To drop a release, close the PR instead; the tag stays, so the
+next release takes a higher version.
+
+Each release carries, per controller:
 
 | File | What it's for |
 | --- | --- |
 | `airmonitor-<version>-<controller>-ota.bin` | The app image a monitor downloads for an over-the-air update |
 | `airmonitor-<version>-<controller>-full.bin` | Bootloader, partition table and app in one, for a first USB flash at `0x0` |
 | `SHA256SUMS` | Checksums for every image |
+
+`DRY_RUN=1 make release ...` runs every step up to the tag, then throws it
+away. [`scripts/release.sh`](scripts/release.sh) is the same in every Open AIQ
+repository; this one's settings and build steps are in
+[`scripts/release.config.sh`](scripts/release.config.sh). It needs an
+authenticated [`gh`](https://cli.github.com) CLI.
 
 ## Serial buttons
 

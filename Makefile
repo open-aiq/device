@@ -112,6 +112,7 @@ monitor:
 clean:
 	rm -rf target dist .embuild
 
-## release: Verify, build, tag, and publish firmware — make release [version=major|minor|patch|x.y.z]
+## release: Cut release/vX.Y.Z, tag and draft the GitHub release; its PR into deploy ships it — make release version=<major|minor|patch|x.y.z> info="<1-3 words>" [commit=<sha>]
 release:
-	@RELEASE_VERSION="$(version)" bash scripts/release.sh
+	@RELEASE_VERSION="$(version)" RELEASE_INFO="$(info)" RELEASE_COMMIT="$(commit)" \
+		bash scripts/release.sh

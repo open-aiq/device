@@ -1,0 +1,201 @@
+# Release flow around main + deploy. `make release` (scripts/release.sh)
+# builds everything on your Mac, pushes release/vX.Y.Z with its tag and
+# drafts the GitHub release. This workflow never builds; it only checks,
+# publishes and deploys:
+#
+#   push release/vX.Y.Z  -> open the PR into deploy
+#   PR into deploy       -> release-guard (a required check on deploy)
+#   merge into deploy    -> publish the draft release, deploy it (deploy.yml),
+#                           tell the docs site, delete the release branch
+#   PR closed unmerged   -> delete the draft release and the branch; the tag
+#                           stays, so that version is never reused
+#
+# Shared by the backend, frontend, app, device and hardware repositories;
+# keep the copies identical. Each repository's own deploy steps live in
+# deploy.yml.
+#
+# Needs the open-aiq release GitHub App: variable RELEASE_APP_ID and secret
+# RELEASE_APP_KEY. Its token opens the PR (so the PR's checks run) and
+# reaches the docs repository.
+name: Release
+
+on:
+  push:
+    branches: ["release/v*", deploy]
+  pull_request:
+    branches: [deploy]
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: write
+
+jobs:
+  open-pr:
+    name: Open the release PR
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'release/v')
+    runs-on: ubuntu-latest
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Open the PR into deploy
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          tag="${BRANCH#release/}"
+          # make release drafts the GitHub release right after it pushes.
+          for _ in $(seq 30); do
+            gh release view "$tag" >/dev/null 2>&1 && break
+            sleep 10
+          done
+          gh release view "$tag" >/dev/null ||
+            { echo "::error::No draft release for $tag; run gh release create from make release's last message."; exit 1; }
+          open="$(gh pr list --head "$BRANCH" --base deploy --state open --json number --jq length)"
+          [ "$open" = 0 ] || exit 0
+          info="$(git tag --list --format='%(contents:subject)' "$tag")"
+          {
+            echo "Merging this ships **$tag** ($info): it publishes the draft release and deploys it."
+            echo
+            echo "Use **Create a merge commit**. To drop this release, close the PR; the tag stays, so the next release takes a higher version."
+            echo
+            echo "## Changes since the last release"
+            echo
+            git log --no-merges --format='- %s (%h)' "origin/deploy..origin/$BRANCH"
+          } >"$RUNNER_TEMP/body.md"
+          gh pr create --base deploy --head "$BRANCH" \
+            --title "Release $tag: $info" --body-file "$RUNNER_TEMP/body.md"
+
+  release-guard:
+    name: release-guard
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check the release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          case "$HEAD_REF" in
+            release/v*) ;;
+            *) fail "deploy only takes release/vX.Y.Z branches from make release (this is $HEAD_REF)" ;;
+          esac
+          tag="${HEAD_REF#release/}"
+          [ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null)" = tag ] ||
+            fail "$tag isn't an annotated tag"
+          [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$HEAD_SHA" ] ||
+            fail "the branch has moved past its tag $tag; cut a new release instead"
+          [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ] ||
+            fail "$tag has no draft release"
+          git merge-base --is-ancestor origin/deploy "$HEAD_SHA" ||
+            fail "the branch doesn't contain deploy; cut it again with make release"
+          echo "$tag is ready to ship"
+
+  ship:
+    name: Publish the release
+    if: github.event_name == 'push' && github.ref_name == 'deploy'
+    runs-on: ubuntu-latest
+    concurrency: ship
+    outputs:
+      tag: ${{ steps.guard.outputs.tag }}
+      info: ${{ steps.guard.outputs.info }}
+      component: ${{ steps.guard.outputs.component }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: guard
+        name: Check the merge
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ] ||
+            fail "deploy only moves by merging a release PR (Create a merge commit)"
+          release="$(git rev-parse HEAD^2)"
+          tag="$(git tag --points-at "$release" --list 'v*' | head -n 1)"
+          [ -n "$tag" ] || fail "the merged branch tip has no v* tag"
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$release^{tree}")" ] ||
+            fail "deploy now differs from $tag; it must equal the tagged commit"
+          component="$(bash -c '. scripts/release.config.sh && echo "$COMPONENT"')"
+          {
+            echo "tag=$tag"
+            echo "info=$(git tag --list --format='%(contents:subject)' "$tag")"
+            echo "component=$component"
+          } >>"$GITHUB_OUTPUT"
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.guard.outputs.tag }}
+        run: |
+          if [[ "$TAG" == *-* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+
+  deploy:
+    needs: ship
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.ship.outputs.tag }}
+    secrets: inherit
+
+  finish:
+    name: Update the docs site
+    needs: [ship, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: docs
+      - name: Tell the docs site
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          COMPONENT: ${{ needs.ship.outputs.component }}
+          TAG: ${{ needs.ship.outputs.tag }}
+          INFO: ${{ needs.ship.outputs.info }}
+          SHA: ${{ github.sha }}
+        run: |
+          jq -n --arg component "$COMPONENT" --arg version "${TAG#v}" \
+            --arg tag "$TAG" --arg info "$INFO" --arg sha "$SHA" \
+            '{event_type: "release", client_payload: {component: $component, version: $version, tag: $tag, info: $info, sha: $sha}}' |
+            gh api "repos/$OWNER/docs/dispatches" --input -
+      - name: Delete the release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.ship.outputs.tag }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release/$TAG" || true
+
+  discard:
+    name: Drop the release
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      !github.event.pull_request.merged &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          tag="${HEAD_REF#release/}"
+          if [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$HEAD_REF" || true
+          echo "Dropped $tag. The tag stays, so the next release takes a higher version."
