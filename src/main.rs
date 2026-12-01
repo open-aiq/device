@@ -437,8 +437,16 @@ impl Firmware {
                 if let Err(error) = self.pms5003.sleep() {
                     log::warn!("PMS5003 sleep failed: {error:?}");
                 }
+                let empty = self.pms_health.empty_frames();
                 let frames = self.pms_health.burst_ended();
                 log::info!("PMS5003 asleep after {frames} frames");
+                if empty > 0 {
+                    // Fan or laser not running: zeros that aren't clean air.
+                    log::warn!(
+                        target: "event::sensor",
+                        "PMS5003 sent {empty} frames that counted nothing; left out"
+                    );
+                }
                 if frames == 0 {
                     // Don't keep showing a reading from an earlier burst.
                     self.latest_pm = None;
@@ -457,6 +465,9 @@ impl Firmware {
             self.pms_duty.heard();
         }
         match polled {
+            Ok(Some(pm)) if pm.measured_nothing() && self.pms_duty.counts_frames(now_ms) => {
+                self.pms_health.empty_frame();
+            }
             Ok(Some(pm)) if self.pms_duty.counts_frames(now_ms) => {
                 self.aggregator.add_pm(&pm);
                 self.latest_pm = Some(pm);

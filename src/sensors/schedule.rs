@@ -149,6 +149,9 @@ pub const PMS_ERRORS_FOR_FAULT: u32 = 5;
 #[derive(Debug, Default)]
 pub struct PmsHealth {
     burst_frames: u32,
+    /// Frames in the sampling window that counted nothing (see
+    /// `PmReading::measured_nothing`), left out of the average.
+    empty_frames: u32,
     silent: bool,
     errors: u32,
 }
@@ -170,6 +173,17 @@ impl PmsHealth {
         self.errors = 0;
     }
 
+    /// A frame in the sampling window that counted nothing. It's left out
+    /// of the average; a burst of only these is as silent as no frames.
+    pub fn empty_frame(&mut self) {
+        self.empty_frames = self.empty_frames.saturating_add(1);
+    }
+
+    /// Empty frames so far in this burst.
+    pub fn empty_frames(&self) -> u32 {
+        self.empty_frames
+    }
+
     /// A good frame during the warm-up, which doesn't count yet.
     pub fn settling_frame(&mut self) {
         self.errors = 0;
@@ -183,6 +197,7 @@ impl PmsHealth {
     /// none marks the sensor silent.
     pub fn burst_ended(&mut self) -> u32 {
         let frames = core::mem::take(&mut self.burst_frames);
+        self.empty_frames = 0;
         if frames == 0 {
             self.silent = true;
         }
@@ -210,6 +225,17 @@ mod tests {
         health.counted_frame();
         assert_eq!(health.burst_ended(), 2);
         assert!(!health.faulted());
+    }
+
+    #[test]
+    fn a_burst_of_only_empty_frames_is_silent() {
+        let mut health = PmsHealth::new(true);
+        health.empty_frame();
+        health.empty_frame();
+        assert_eq!(health.empty_frames(), 2);
+        assert_eq!(health.burst_ended(), 0);
+        assert!(health.faulted());
+        assert_eq!(health.empty_frames(), 0, "each burst starts afresh");
     }
 
     #[test]

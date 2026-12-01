@@ -340,6 +340,7 @@ mod tests {
             pm1_0,
             pm2_5,
             pm10_0,
+            particles_0_3um: 900,
         };
         assert!(pm_plausible(&pm(5, 8, 10)).is_ok());
         assert!(pm_plausible(&pm(0, 0, 0)).is_ok());
