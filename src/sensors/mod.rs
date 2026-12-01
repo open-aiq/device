@@ -12,49 +12,34 @@ pub trait I2cBus: Send + Sync {
     }
 }
 
+/// Every address that answers on the I2C bus, in the range devices may use.
+pub fn scan_i2c(bus: &impl I2cBus) -> Vec<u8> {
+    (0x08..=0x77)
+        .filter(|address| bus.probe(*address))
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DiscoveryError {
     Missing,
+    /// More than one candidate address answered.
     Ambiguous,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DiscoveredI2c {
-    pub sht30: u8,
-    pub oled: u8,
-}
-
-pub fn classify_i2c_addresses(addresses: &[u8]) -> Result<DiscoveredI2c, I2cDiscoveryErrors> {
-    fn one(addresses: &[u8], candidates: &[u8]) -> Result<u8, DiscoveryError> {
-        let mut found = addresses.iter().copied().filter(|a| candidates.contains(a));
-        let first = found.next().ok_or(DiscoveryError::Missing)?;
-        if found.next().is_some() {
-            Err(DiscoveryError::Ambiguous)
-        } else {
-            Ok(first)
-        }
+/// The one address in `found` that is also in `candidates`.
+pub fn find_unique(found: &[u8], candidates: &[u8]) -> Result<u8, DiscoveryError> {
+    let mut matches = found.iter().copied().filter(|a| candidates.contains(a));
+    let first = matches.next().ok_or(DiscoveryError::Missing)?;
+    if matches.next().is_some() {
+        Err(DiscoveryError::Ambiguous)
+    } else {
+        Ok(first)
     }
-    let sht30 = one(addresses, &SHT30_ADDRESSES);
-    let oled = one(addresses, &OLED_ADDRESSES);
-    match (sht30, oled) {
-        (Ok(sht30), Ok(oled)) => Ok(DiscoveredI2c { sht30, oled }),
-        (sht30, oled) => Err(I2cDiscoveryErrors {
-            sht30: sht30.err(),
-            oled: oled.err(),
-        }),
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct I2cDiscoveryErrors {
-    pub sht30: Option<DiscoveryError>,
-    pub oled: Option<DiscoveryError>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SensorError {
     Bus,
-    Timeout,
     InvalidFrame,
     Checksum,
 }
@@ -64,12 +49,6 @@ pub struct PmReading {
     pub pm1_0: u16,
     pub pm2_5: u16,
     pub pm10_0: u16,
-    pub number_0_3: u16,
-    pub number_0_5: u16,
-    pub number_1_0: u16,
-    pub number_2_5: u16,
-    pub number_5_0: u16,
-    pub number_10_0: u16,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -206,12 +185,6 @@ pub fn parse_pms5003_frame(frame: &[u8]) -> Result<PmReading, SensorError> {
         pm1_0: word(10),
         pm2_5: word(12),
         pm10_0: word(14),
-        number_0_3: word(16),
-        number_0_5: word(18),
-        number_1_0: word(20),
-        number_2_5: word(22),
-        number_5_0: word(24),
-        number_10_0: word(26),
     })
 }
 
@@ -298,18 +271,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classifies_known_addresses() {
+    fn finds_exactly_one_known_address() {
+        let found = [0x20, 0x3d, 0x45];
+        assert_eq!(find_unique(&found, &SHT30_ADDRESSES), Ok(0x45));
+        assert_eq!(find_unique(&found, &OLED_ADDRESSES), Ok(0x3d));
         assert_eq!(
-            classify_i2c_addresses(&[0x20, 0x3d, 0x45]),
-            Ok(DiscoveredI2c {
-                sht30: 0x45,
-                oled: 0x3d
-            })
+            find_unique(&[], &SHT30_ADDRESSES),
+            Err(DiscoveryError::Missing)
         );
-        let missing = classify_i2c_addresses(&[]).unwrap_err();
-        assert_eq!(missing.sht30, Some(DiscoveryError::Missing));
-        let ambiguous = classify_i2c_addresses(&[0x44, 0x45, 0x3c]).unwrap_err();
-        assert_eq!(ambiguous.sht30, Some(DiscoveryError::Ambiguous));
+        assert_eq!(
+            find_unique(&[0x44, 0x45, 0x3c], &SHT30_ADDRESSES),
+            Err(DiscoveryError::Ambiguous)
+        );
     }
 
     #[test]

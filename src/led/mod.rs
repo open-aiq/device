@@ -1,6 +1,6 @@
 //! What the status LED shows, and when.
 //!
-//! The WS2812 on GPIO 48 is a diagnostics light. It makes states you can't
+//! The WS2812 on GPIO 48 or 38 (it depends on the board) is a diagnostics light. It makes states you can't
 //! otherwise see (sensor faults, the PMS5003 warm-up, sample and rest
 //! phases, pairing and updates) visible without a serial cable or a working
 //! screen. Between samples, its heartbeat takes the colour of the AQI band.

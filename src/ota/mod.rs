@@ -3,8 +3,10 @@
 //! Flow: after each upload the device calls `GET /device/ota`. The backend only
 //! returns a job after the owner approved it in the mobile app. The device streams
 //! the image into the inactive slot, verifies size + SHA-256, activates it and
-//! reboots. The new image stays pending-verify until its first successful upload,
-//! otherwise the bootloader rolls back.
+//! reboots. The new image stays pending-verify until its first successful upload.
+//! If that doesn't happen within [`VERIFY_DEADLINE_MS`], the firmware marks it
+//! invalid and reboots into the previous slot; if it crashes or resets before
+//! then, the bootloader rolls back on the next boot.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

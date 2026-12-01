@@ -1,8 +1,7 @@
 # Open AIQ firmware
 
-Rust/ESP-IDF firmware for the ESP32-S3 Open AIQ monitor. It replaces the
-earlier Arduino firmware for the ESP32 DOIT DevKit v1, which remains available
-in git history. Over Bluetooth the monitor still goes by `AirMonitor-XXXX`.
+Rust/ESP-IDF firmware for the ESP32-S3 Open AIQ monitor. Over Bluetooth the
+monitor goes by `AirMonitor-XXXX`.
 
 It reads a PMS5003 and SHT30,
 renders three screens on a 128x64 I2C OLED, provisions over a passkey-secured
@@ -36,7 +35,7 @@ running (page 4), and the firmware puts it to sleep and wakes it with UART
 commands (see [Sampling](#sampling)). GPIO 8 and 16, which drove SET and
 RESET before, are free.
 
-Power the OLED and SHT30 at 3.3 V and ensure the shared I2C bus has pull-ups.
+Power the OLED and SHT30 at 3.3 V and make sure the shared I2C bus has pull-ups.
 The PMS5003 normally uses 5 V power; verify the module's UART logic levels.
 
 At boot the firmware accepts an SHT30 at `0x44`/`0x45` and OLED at
@@ -45,7 +44,7 @@ services. Controller type cannot be inferred from its address.
 
 ## Sampling
 
-We let the PMS5003 rest between short bursts, because its fan and laser wear
+I let the PMS5003 rest between short bursts, because its fan and laser wear
 out with run time. The timing lives in
 [`src/sensors/schedule.rs`](src/sensors/schedule.rs):
 
@@ -68,7 +67,7 @@ can't restart the sensor; it re-sends wake and active mode at every burst,
 which brings back one that went quiet in passive mode.
 
 After a few minutes asleep, the sensor can drop a command sent right after
-wake and then stay silent. So we send wake, wait 100 ms, send it again, wait
+wake and then stay silent. So I send wake, wait 100 ms, send it again, wait
 100 ms, then send active mode. If nothing arrives within 5 s, the firmware
 sends that again (up to 3 times a burst) and restarts the warm-up.
 
@@ -89,7 +88,7 @@ restarts, which is why boot sends wake too.
 
 The manufacturer's manual is in [`docs/datasheets/`](docs/datasheets/), and
 [The particle sensor](https://docs.air-iq.net/device/particle-sensor/) on the
-docs site explains why we chose this timing, with sources.
+docs site explains why I chose this timing, with sources.
 
 ## Screens
 
@@ -135,7 +134,7 @@ Only one pattern shows at a time. Higher rows win:
 
 | Pattern | Meaning |
 | --- | --- |
-| White fade-in | Booting |
+| White fade-in | The first 1.5 s after boot |
 | Amber, slow breathing | Downloading or installing an update |
 | Two green or two red flashes | Pairing worked, or didn't |
 | Steady blue | A phone is connected (or the passkey is on screen) |
@@ -185,7 +184,7 @@ The default controller is SH1106:
 OLED_CONTROLLER=sh1106 cargo build --release
 OLED_CONTROLLER=ssd1306 cargo build --release
 make format:fix
-make verify HOST_TARGET=aarch64-apple-darwin
+make verify
 ```
 
 Need a fresh start? `make clean` deletes `target/`, `dist/` and `.embuild/`
@@ -202,10 +201,14 @@ make flash            # build, flash with partitions.csv + rollback bootloader, 
 make board:info       # read-only: chip and flash size
 ```
 
+Use `make flash` rather than `cargo run`. The cargo runner passes the partition
+table but not the rollback bootloader, so a board flashed that way can't roll
+back a bad update.
+
 ### Partition table and OTA
 
-[`partitions.csv`](partitions.csv) holds two 1.94 MB OTA app slots (`ota_0`,
-`ota_1`) and fits any ESP32-S3 module with 4 MB of flash or more. `nvs` keeps its
+[`partitions.csv`](partitions.csv) holds two 1.94 MiB OTA app slots (`ota_0`,
+`ota_1`) and fits any ESP32-S3 module with 4 MiB of flash or more. `nvs` keeps its
 default offset, so provisioning survives the switch. Moving from the old
 single-app table needs **one USB flash** with `make flash`, which passes
 `--partition-table partitions.csv` and the ESP-IDF bootloader built with
@@ -215,6 +218,22 @@ bootloader.
 
 `make image` writes the OTA image (`target/xtensa-esp32s3-espidf/release/device_rust.bin`)
 and prints the size and SHA-256 that a firmware release is published with.
+
+### Releases
+
+`make release [version=major|minor|patch|x.y.z]` cuts a release from `main`. It
+checks the version registry, runs `make verify`, sets the crate version, builds
+both OLED variants, then commits, tags, pushes and publishes a GitHub release.
+It refuses to run with `MOCK_*`, `WIPE_CONFIG_ON_BOOT` or `BACKEND_BASE_URL`
+set, so no development settings end up in a release.
+
+Each release carries, per controller, in `dist/`:
+
+| File | What it's for |
+| --- | --- |
+| `airmonitor-<version>-<controller>-ota.bin` | The app image a monitor downloads for an over-the-air update |
+| `airmonitor-<version>-<controller>-full.bin` | Bootloader, partition table and app in one, for a first USB flash at `0x0` |
+| `SHA256SUMS` | Checksums for every image |
 
 ## Serial buttons
 
@@ -228,7 +247,8 @@ in for the physical buttons. With `make monitor` open, type a line and press Ent
 | `BTN:HELP` | Prints the list |
 
 Both the UART0 console and the native USB-Serial-JTAG port are read. Build with
-`--no-default-features` to remove the feature.
+`--no-default-features` to remove the feature; that also removes the
+[self-test](#self-test), which uses the same console.
 
 ## Self-test
 
@@ -241,7 +261,7 @@ part is to blame. Type one of these and press Enter:
 | `TEST:ALL` | Everything below, in this order | About 1 min |
 | `TEST:I2C` | The SHT30 and OLED each answer at one address | Instant |
 | `TEST:SHT30` | Three reads with good checksums and room-like values | 2 s |
-| `TEST:PMS` | Wake, 5 s of good frames, sleep (5 s quiet), wake again | About 25 s |
+| `TEST:PMS` | Wake, 5 s of good frames, sleep (5 s quiet), wake again | Up to 30 s |
 | `TEST:OLED` | Every pixel on, two checkerboards, then a border with `TOP LEFT` | 6 s |
 | `TEST:LED` | Red, green, blue, then white | 6 s |
 | `TEST:BUTTONS` | 2 s with nothing pressed, then asks you to press right, left and pair in turn | Up to 30 s |
@@ -286,34 +306,38 @@ wire a button from GPIO 7 to GND, or type `BTN:PAIR`. The OLED shows `PAIRING` a
   seconds so bonding reconnects succeed, then BLE stops.
 - **Factory reset.** `CLEAR` wipes provisioning and all bonds.
 
-The earlier Arduino firmware has no pairing security. The Open AIQ
-app requires this firmware.
-
 ### Commands
 
-Commands are newline-terminated text. Replies are newline-terminated lines sent
+Commands are newline-terminated text, in any letter case (`info` works like
+`INFO`; setter values keep their case). Replies are newline-terminated lines sent
 as notifications of up to `MTU - 3` bytes (MTU 247 is requested; 20-byte chunks
-at the default MTU). Clients must reassemble notifications until `\n`. Receive
-lines are limited to 512 bytes. Secrets are never echoed: a line that isn't a
-command gets `ERROR:UNKNOWN_COMMAND`, and its text is dropped.
+at the default MTU). Clients must reassemble notifications until `\n`. Secrets
+are never echoed: a line that isn't a command gets `ERROR:UNKNOWN_COMMAND`, and
+its text is dropped.
+
+Two more errors can come back for any line:
+
+- `ERROR:COMMAND_TOO_LONG`: more than 512 bytes arrived without a newline. The
+  buffer is cleared.
+- `ERROR:INVALID_UTF8`: the line isn't valid UTF-8. Lines around it still run.
 
 | Command | Reply |
 | --- | --- |
 | `PING` | `PONG` |
-| `STATUS` | `WiFi: connected IP: <ip>` |
-| `INFO` | `INFO_BEGIN`, `FW:<ver>`, `MAC:<hex>`, `DEVID:<id>`, `DEVKEY_SET:0/1`, `WIFI:connected/disconnected`, `SSID:<ssid>`, `IP:<ip>`, `LAST_UPLOAD:<http>,<secs ago>` or `LAST_UPLOAD:none`, `INFO_END` |
-| `SCAN` | `SCAN_BEGIN`, `NET:<rssi>,<open/secured>,<ssid>` (strongest first, at most 15; SSID may contain commas), `SCAN_END`; `ERROR:SCAN` on failure |
+| `STATUS` | `WiFi: connected IP: <ip>`, or `WiFi: disconnected IP: 0.0.0.0` |
+| `INFO` | `INFO_BEGIN`, `FW:<ver>`, `MAC:<hex>`, `DEVID:<id>`, `DEVKEY_SET:0/1`, `WIFI:connected/disconnected`, `SSID:<ssid>`, `IP:<ip>` (`IP:0.0.0.0` when offline), `LAST_UPLOAD:<http>,<secs ago>` or `LAST_UPLOAD:none`, `INFO_END` |
+| `SCAN` | `SCAN_BEGIN`, `NET:<rssi>,<open/secured>,<ssid>` (strongest first, at most 15; SSID may contain commas), `SCAN_END`. If the scan fails: `SCAN_BEGIN`, `ERROR:SCAN`, `SCAN_END` |
 | `SSID:<name>` / `PASS:<secret>` | `OK: SSID set to <name>` / `OK: password set` |
 | `LAT:<deg>` / `LON:<deg>` | `OK: LAT set to <6dp>` / `OK: LON set to <6dp>`; `ERROR:INVALID_LAT` / `ERROR:INVALID_LON` if it isn't a coordinate |
 | `DEVID:<dev_...>` / `DEVKEY:<sk_...>` | `OK: DEVID set to <id>` / `OK: device key set` |
-| `SAVE` | `SAVE_BEGIN`, `WIFI_CONNECTING`, then `SAVE_OK` + `IP:<ip>`, or `SAVE_FAILED:WIFI` / `SAVE_FAILED:STORAGE`, then `SAVE_END` |
+| `SAVE` | `SAVE_BEGIN`, then `WIFI_CONNECTING` and `SAVE_OK` + `IP:<ip>` or `SAVE_FAILED:WIFI`; or `SAVE_FAILED:STORAGE` with no `WIFI_CONNECTING`; then `SAVE_END` |
 | `LOAD` | `LOAD_BEGIN`, `SSID:`, `PASS_SET:0/1`, `LAT:`, `LON:`, `DEVID:`, `DEVKEY_SET:0/1`, `LOAD_END` |
 | `READ` | `READING:{json}` with the latest 20 s sample (PM from the latest burst), or `ERROR:NO_READING` |
 | `LIVE:ON` / `LIVE:OFF` | `OK: live on/off`; while on, `READING:{json}` after every sample until disconnect |
-| `OTA:CHECK` | `OK: ota check`, then one of: `OTA:NONE` (nothing to install, or a new image is still being verified), `OTA:STARTING <ver>`, or `OTA:FAILED` (WiFi is down, or the check or install failed) |
-| `CLEAR` | `CLEARED all stored config` (also removes BLE bonds) |
+| `OTA:CHECK` | `OK: ota check`, then one of: `OTA:NONE` (nothing to install, or a new image is still being verified), `OTA:STARTING <ver>`, or `OTA:FAILED` (WiFi is down, or the check failed). After `OTA:STARTING`, a second line can follow: `OTA:NONE` if the job was cancelled, or `OTA:FAILED` if the install failed. A good install reboots instead |
+| `CLEAR` | `CLEARED all stored config` (also removes BLE bonds), or `ERROR:STORAGE` if the wipe failed |
 
-`READING` JSON uses the upload payload's keys:
+`READING` JSON uses the same field names as the upload, flattened:
 `{"pm1_0":3,"pm2_5":12,"pm10_0":18,"aqi":57,"temperature":24.5,"humidity":40.0,"heat_index":24.9,"uptime_ms":123456}`.
 Fields are `null` while a sensor is missing.
 
@@ -327,10 +351,17 @@ All device requests send `X-Device-ID`, `X-Device-Key` and
 
 | Request | When |
 | --- | --- |
-| `POST /data` | Every 10 minutes with the averaged reading (first upload after the first burst, about a minute after boot) |
-| `POST /device/logs` | After each successful upload and once WiFi is up after boot |
+| `POST /data` | Every 10 minutes with the averaged reading (first upload after the first burst, about a minute after boot). It needs at least one PM frame and one SHT30 reading in the window; without both, nothing is sent |
+| `POST /device/logs` | See [Device logs](#device-logs) |
 | `GET /device/ota` | After each successful upload, or on `OTA:CHECK` |
 | `POST /device/ota/status` | During an update: `downloading` (every 10 %), `installing`, `succeeded`, `failed` |
+
+A `POST /data` body looks like this. `location` is left out until a location
+is set:
+
+```json
+{"pms_data":{"pm1_0":3,"pm2_5":12,"pm10_0":18,"provider":"pms5003"},"aqi":57,"temperature_data":{"temperature":24.5,"humidity":40.0,"heat_index":24.9,"provider":"sht30"},"location":{"lat":24.8607,"lon":67.0011,"provider":"mobile"}}
+```
 
 ### Device logs
 
@@ -342,6 +373,10 @@ uploaded in batches of at most 50:
 ```json
 {"entries":[{"level":"warn","tag":"wifi","message":"reconnect failed: ...","uptime_ms":183000,"boot_count":12,"ts":1793700000}],"dropped":0}
 ```
+
+They're sent once WiFi is up after boot and again after each provisioning
+`SAVE`, after each successful upload, and right before an OTA reboot, failure
+report or rollback. Entries leave the buffer only after a 2xx answer.
 
 `ts` is SNTP Unix time and is omitted until the clock syncs. `boot_count` is
 stored in NVS namespace `sys`, so `CLEAR` does not reset it. Never log secrets:
@@ -357,10 +392,12 @@ log entries are uploaded.
    and SHA-256. It reports `downloading` progress, activates the slot, reports
    `installing` and reboots. If the first `downloading` report returns 409, the
    job was cancelled and the device skips the update.
-4. The new image stays pending-verify until its first successful upload. It
-   then marks itself valid and reports `succeeded`. If it is not verified within
-   5 minutes, or crashes, the bootloader rolls back. The old image then reports
-   `failed: rolled back to <ver>`.
+4. The new image stays pending-verify until its first successful upload, which
+   needs WiFi and both sensors. It then marks itself valid and reports
+   `succeeded`. If that hasn't happened within 5 minutes of boot, the firmware
+   marks the image invalid and reboots into the old one; if it crashes or resets
+   before then, the bootloader rolls back on the next boot. The old image then
+   reports `failed: rolled back to <ver>`.
 
 The OLED shows the progress as `NN%` over `Updating, keep power` during the
 download; BLE and sampling pause.
@@ -403,5 +440,6 @@ For each OLED controller build:
    With the PMS5003 unplugged, the AQI screen shows `no PM reading` after the
    first burst.
 10. Publish a newer release, approve it in the app and verify `succeeded`.
-    Verify that a wrong `sha256` is rejected without switching slots, and that a
-    panicking image rolls back and reports `failed`.
+    Verify that a wrong `sha256` is rejected without switching slots, that a
+    panicking image rolls back and reports `failed`, and that an image that
+    can't upload rolls itself back after 5 minutes.

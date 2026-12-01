@@ -9,7 +9,8 @@ use crate::{
     led::{esp::LedHandle, Rgb},
     sensors::{
         esp::{Pms5003, SharedI2c},
-        I2cBus, PmReading, SensorError, Sht30, OLED_ADDRESSES, SHT30_ADDRESSES,
+        find_unique, scan_i2c, DiscoveryError, PmReading, SensorError, Sht30, OLED_ADDRESSES,
+        SHT30_ADDRESSES,
     },
 };
 
@@ -75,15 +76,15 @@ pub fn run(check: Check, hardware: &mut Hardware<'_>) -> Report {
 }
 
 fn i2c(bus: &SharedI2c, report: &mut Report) {
-    let found: Vec<u8> = (0x08..=0x77)
-        .filter(|address| bus.probe(*address))
-        .collect();
+    let found = scan_i2c(bus);
     let detail = format!("found {found:02x?}");
     for (name, candidates) in [("i2c sht30", SHT30_ADDRESSES), ("i2c oled", OLED_ADDRESSES)] {
-        match candidates.iter().filter(|a| found.contains(a)).count() {
-            1 => report.pass(name, &detail),
-            0 => report.fail(name, &format!("not on the bus, {detail}")),
-            _ => report.fail(name, &format!("more than one answers, {detail}")),
+        match find_unique(&found, &candidates) {
+            Ok(_) => report.pass(name, &detail),
+            Err(DiscoveryError::Missing) => report.fail(name, &format!("not on the bus, {detail}")),
+            Err(DiscoveryError::Ambiguous) => {
+                report.fail(name, &format!("more than one answers, {detail}"))
+            }
         }
     }
 }
@@ -181,7 +182,6 @@ fn pms5003(sensor: &mut Pms5003, report: &mut Report) {
     }
 }
 
-/// Waits for one good frame and says how long it took.
 /// Wakes the sensor and waits for one good frame. The time includes the
 /// wake itself, which takes 200 ms.
 fn first_frame(sensor: &mut Pms5003, timeout: Duration) -> Result<(u128, PmReading), String> {

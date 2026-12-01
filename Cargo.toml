@@ -26,12 +26,13 @@ sha2 = { version = "0.10", default-features = false }
 
 [features]
 default = ["serial-buttons"]
-# Accept BTN:LEFT / BTN:RIGHT / BTN:PAIR on the serial console (no physical buttons needed).
+# Accept BTN:LEFT / BTN:RIGHT / BTN:PAIR and the TEST:<CHECK> self-test on the
+# serial console. Without it, neither is available.
 serial-buttons = []
 
 [target.'cfg(target_os = "espidf")'.dependencies]
 embedded-svc = "0.29"
-esp-idf-svc = { version = "0.53.0", features = ["critical-section", "embassy-sync"] }
+esp-idf-svc = "0.53.0"
 esp32-nimble = "0.13"
 
 [build-dependencies]

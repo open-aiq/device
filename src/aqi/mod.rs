@@ -40,16 +40,9 @@ impl AqiCategory {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Pollutant {
-    Pm25,
-    Pm10,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AqiResult {
     pub aqi: u16,
     pub category: AqiCategory,
-    pub dominant: Pollutant,
 }
 
 #[derive(Clone, Copy)]
@@ -173,13 +166,11 @@ pub fn compute_us_aqi(pm25: u16, pm10: u16) -> AqiResult {
         AqiResult {
             aqi: i25,
             category: c25,
-            dominant: Pollutant::Pm25,
         }
     } else {
         AqiResult {
             aqi: i10,
             category: c10,
-            dominant: Pollutant::Pm10,
         }
     }
 }
@@ -210,10 +201,5 @@ mod tests {
         }
         assert_eq!(AqiCategory::SlightlyUnhealthy.label(), "Slightly Unhealthy");
         assert_eq!(AqiCategory::ALL.len(), BANDS.len());
-    }
-
-    #[test]
-    fn ties_go_to_pm25() {
-        assert_eq!(compute_us_aqi(0, 0).dominant, Pollutant::Pm25);
     }
 }
