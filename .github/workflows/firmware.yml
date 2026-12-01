@@ -1,0 +1,34 @@
+# Builds the firmware online, for when you want to check a branch without
+# your Mac: `make ci:firmware` (Clippy and a release build) for each OLED.
+# It only runs by hand (Actions -> Firmware build -> Run workflow), since it
+# downloads the Xtensa toolchain and ESP-IDF (about 1 GB) every time and
+# takes several minutes. Releases never use it; make release builds locally.
+name: Firmware build
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  firmware:
+    name: ESP32-S3 (${{ matrix.oled }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        oled: [sh1106, ssd1306]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        # espup asks the GitHub API for the latest toolchain; without a token
+        # it shares the runner's anonymous rate limit and can fail.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          default: true
+          buildtargets: esp32s3
+          ldproxy: true
+      - uses: Swatinem/rust-cache@v2
+      - run: make ci:firmware OLED_CONTROLLERS=${{ matrix.oled }}

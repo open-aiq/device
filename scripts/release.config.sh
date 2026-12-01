@@ -29,7 +29,13 @@ preflight_extra() {
 
 # Share the ESP-IDF download and the build cache with your checkout, so the
 # worktree doesn't fetch and compile everything from scratch.
+# CLEAN=1 make release skips this and builds from scratch in the worktree,
+# downloading ESP-IDF again (slow, but nothing cached can hide a problem).
 prepare_worktree() {
+	if [ "${CLEAN:-0}" = 1 ]; then
+		echo "==> CLEAN=1: building from scratch, without your build cache"
+		return 0
+	fi
 	mkdir -p "$1/.embuild" "$1/target"
 	ln -s "$1/.embuild" "$2/.embuild"
 	ln -s "$1/target" "$2/target"

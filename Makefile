@@ -19,7 +19,7 @@ FLASH_ARGS   = --partition-table $(PARTITIONS) $(if $(BOOTLOADER),--bootloader $
 PORT ?=
 PORT_ARG := $(if $(PORT),--port $(PORT))
 
-.PHONY: help format\:fix format\:check test screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:format ci\:test ci\:lint ci\:firmware build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
+.PHONY: help format\:fix format\:check test screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:format ci\:test ci\:lint ci\:firmware ci\:clean build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
 
 ## help: Show available commands
 help:
@@ -70,7 +70,7 @@ verify:
 	@$(MAKE) --no-print-directory check:sh1106
 	@$(MAKE) --no-print-directory check:ssd1306
 
-## ci: Run every CI step, as PRs into main and make release do: ci:format, ci:test, ci:lint, ci:firmware
+## ci: Run every CI step, as make release does: ci:format, ci:test, ci:lint, ci:firmware (PRs online run the first three)
 ci:
 	@$(MAKE) --no-print-directory ci:format
 	@$(MAKE) --no-print-directory ci:test
@@ -96,6 +96,11 @@ ci\:firmware:
 		OLED_CONTROLLER=$$oled $(CARGO) clippy -- -D warnings || exit 1; \
 		OLED_CONTROLLER=$$oled $(CARGO) build --release || exit 1; \
 	done
+
+## ci:clean: Run make ci from scratch: delete the build cache and ESP-IDF download first (slow; downloads ~1 GB)
+ci\:clean:
+	rm -rf target .embuild
+	@$(MAKE) --no-print-directory ci
 
 ## build: Build release firmware — make build [OLED_CONTROLLER=sh1106|ssd1306]
 build:

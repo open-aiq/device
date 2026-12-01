@@ -189,10 +189,17 @@ make verify
 
 Need a fresh start? `make clean` deletes `target/`, `dist/` and `.embuild/`
 (about 8 GB). The next build downloads ESP-IDF again, so it takes a while.
+`make ci:clean` does the same for `target/` and `.embuild/`, then runs
+`make ci`, so you know nothing cached is hiding a problem.
 
 Use `HOST_TARGET=x86_64-unknown-linux-gnu` on Linux. `cargo fmt` rewrites source;
-CI uses `cargo fmt -- --check`. Clippy uses `-D warnings`. Host tests cover the
-portable library and separate ESP32-S3 jobs compile both OLED selections.
+CI uses `cargo fmt -- --check`. Clippy uses `-D warnings`.
+
+Online CI runs only the host steps (`ci:format`, `ci:test`, `ci:lint`) on PRs
+into `main`. They need no ESP toolchain, so they're quick and don't trip over
+large downloads. The firmware for both OLEDs is built on your Mac, by
+`make ci` and `make release`. To build it online anyway, run the **Firmware
+build** workflow from the Actions tab.
 
 Flash only when hardware is attached:
 
@@ -261,8 +268,10 @@ Each release carries, per controller:
 | `SHA256SUMS` | Checksums for every image |
 
 Every stage runs through make, so Actions and your Mac run the same
-thing. `make ci` is what every PR into `main` has to pass
-(`make ci:<step>` runs one step), and `make release` runs it too. After
+thing. `make release` runs the full `make ci`, firmware builds included,
+and PRs into `main` run its host steps online (`make ci:<step>` runs one
+step). The release reuses your build cache; `CLEAN=1 make release` builds
+from scratch instead, downloading ESP-IDF again. After
 the tag, Actions runs the `make cd:*` targets from
 [`scripts/cd.mk`](scripts/cd.mk); `make help` lists them.
 
