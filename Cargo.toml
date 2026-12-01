@@ -1,6 +1,6 @@
 [package]
 name = "device_rust"
-version = "0.4.11"
+version = "0.4.12"
 authors = ["Zeeshan Iqbal <zeeshan.iqbal.cs@gmail.com>"]
 edition = "2021"
 resolver = "2"
