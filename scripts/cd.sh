@@ -11,9 +11,12 @@
 #                        scripts/release.config.sh)
 #   docs <tag>           tell the docs site the release is out
 #   cleanup <tag>        delete the shipped release branch
+#   backmerge <tag>      merge deploy back into main, so main has the release
+#                        commit; "[skip ci]" in the message skips CI, since
+#                        the code was already checked
 #   discard <branch>     drop a closed release PR's draft release and branch;
 #                        the tag stays, so that version is never reused
-#   ship                 publish, deploy, docs and cleanup in one go
+#   ship                 publish, deploy, docs, cleanup and backmerge in one go
 #
 # Uses the gh CLI: GH_TOKEN in Actions, your gh login on your Mac. In Actions,
 # publish also writes tag, info and component to $GITHUB_OUTPUT.
@@ -24,6 +27,7 @@
 #
 set -euo pipefail
 
+RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-deploy}"
 
 die() {
@@ -40,6 +44,7 @@ cd "$root"
 
 # Defaults; scripts/release.config.sh overrides what it needs.
 COMPONENT=""
+VERSION_FILES=""
 deploy_release() { echo "Nothing to deploy for $1; the GitHub release is the delivery."; }
 # shellcheck source=/dev/null
 . scripts/release.config.sh
@@ -169,6 +174,39 @@ cleanup() {
 	echo "Deleted release/$tag"
 }
 
+backmerge() {
+	local tag="$1" work file
+	need backmerge "$tag" "tag=vX.Y.Z"
+	git fetch --quiet origin "$RELEASE_BRANCH" "$DEPLOY_BRANCH"
+	if git merge-base --is-ancestor "origin/$DEPLOY_BRANCH" "origin/$RELEASE_BRANCH"; then
+		echo "$RELEASE_BRANCH already has everything on $DEPLOY_BRANCH"
+		return
+	fi
+	# Merge in a throwaway worktree, so your checkout is never touched.
+	work="$(mktemp -d)/main"
+	git worktree add --quiet --detach "$work" "origin/$RELEASE_BRANCH"
+	cd "$work"
+	if ! git merge --quiet --no-ff --no-commit "origin/$DEPLOY_BRANCH" >/dev/null 2>&1; then
+		# Only the version files may differ; the release's values are newer.
+		for file in $(git diff --name-only --diff-filter=U); do
+			case " $VERSION_FILES " in
+				*" $file "*) git checkout --theirs -- "$file" && git add -- "$file" ;;
+				*)
+					git merge --abort
+					cd "$root"
+					git worktree remove --force "$work"
+					die "merging $DEPLOY_BRANCH into $RELEASE_BRANCH conflicts in $file; open a PR from $DEPLOY_BRANCH into $RELEASE_BRANCH and resolve it there (Create a merge commit)"
+					;;
+			esac
+		done
+	fi
+	git commit --quiet --no-edit -m "Merge $DEPLOY_BRANCH into $RELEASE_BRANCH after $tag [skip ci]"
+	git push --quiet origin "HEAD:$RELEASE_BRANCH"
+	cd "$root"
+	git worktree remove --force "$work"
+	echo "Merged $DEPLOY_BRANCH ($tag) back into $RELEASE_BRANCH"
+}
+
 discard() {
 	local branch="$1" tag
 	need discard "$branch" "branch=release/vX.Y.Z"
@@ -190,6 +228,7 @@ ship() {
 	deploy "$tag"
 	docs "$tag"
 	cleanup "$tag"
+	backmerge "$tag"
 }
 
 command="${1:-}"
@@ -201,7 +240,8 @@ case "$command" in
 	deploy) deploy "${1:-}" ;;
 	docs) docs "${1:-}" ;;
 	cleanup) cleanup "${1:-}" ;;
+	backmerge) backmerge "${1:-}" ;;
 	discard) discard "${1:-}" ;;
 	ship) ship ;;
-	*) die "usage: scripts/cd.sh pr|guard|publish|deploy|docs|cleanup|discard|ship" ;;
+	*) die "usage: scripts/cd.sh pr|guard|publish|deploy|docs|cleanup|backmerge|discard|ship" ;;
 esac

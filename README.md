@@ -266,6 +266,11 @@ thing. `make ci` is what every PR into `main` has to pass
 the tag, Actions runs the `make cd:*` targets from
 [`scripts/cd.mk`](scripts/cd.mk); `make help` lists them.
 
+Once a release ships, Actions merges `deploy` back into `main`
+(`make cd:backmerge`), so `main` has the release commit and the next
+release merges cleanly. Its message carries `[skip ci]`, so CI doesn't run
+again on code it already checked.
+
 `DRY_RUN=1 make release ...` runs every step up to the tag, then throws it
 away. [`scripts/release.sh`](scripts/release.sh) is the same in every Open AIQ
 repository; this one's settings and build steps are in
