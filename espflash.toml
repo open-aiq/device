@@ -1,0 +1,9 @@
+# Keeps plain `espflash flash` and `cargo espflash flash` rollback-safe. Without
+# this, espflash flashes its own single-app partition table and a bootloader
+# without rollback, and the board can't undo a bad update. `make build` copies
+# the rollback bootloader ESP-IDF built to target/bootloader.bin; until then
+# espflash stops with a missing-file error instead of flashing the wrong one.
+# make flash passes both explicitly, which takes precedence over this file.
+[idf_format_args]
+partition_table = "partitions.csv"
+bootloader = "target/bootloader.bin"

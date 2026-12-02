@@ -184,6 +184,8 @@ ci\:clean:
 ## build: Build release firmware — make build [OLED_CONTROLLER=sh1106|ssd1306]
 build:
 	OLED_CONTROLLER=$(OLED_CONTROLLER) $(CARGO) build --release
+	@# A fixed path for the rollback bootloader, which espflash.toml points at.
+	@cp "$$(ls -t target/$(DEVICE_TARGET)/release/build/esp-idf-sys-*/out/build/bootloader/bootloader.bin | head -1)" target/bootloader.bin
 
 ## build:sh1106: Build release firmware for the SH1106 OLED
 build\:sh1106:
