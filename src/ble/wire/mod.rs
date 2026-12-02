@@ -45,6 +45,8 @@ mod tests {
         for (actual, expected) in uuids {
             assert_eq!(actual, expected);
         }
+        // The app's maxCommandBytes; ErrorCode::CommandTooLong's doc says 512.
+        assert_eq!(crate::ble::RX_BUFFER_LIMIT, 512);
 
         let commands = [
             (command::PING, "PING"),
@@ -85,6 +87,32 @@ mod tests {
             (reply::OK_DEVICE_KEY_SET, "OK: device key set"),
             (reply::OTA_NONE, "OTA:NONE"),
             (reply::OTA_FAILED, "OTA:FAILED"),
+            (reply::OTA_STARTING, "OTA:STARTING"),
+            // Field keys, sent as `<KEY>:<value>`.
+            (reply::FW, "FW"),
+            (reply::MAC, "MAC"),
+            (reply::DEVID, "DEVID"),
+            (reply::DEVKEY_SET, "DEVKEY_SET"),
+            (reply::PASS_SET, "PASS_SET"),
+            (reply::WIFI, "WIFI"),
+            (reply::SSID, "SSID"),
+            (reply::IP, "IP"),
+            (reply::LAT, "LAT"),
+            (reply::LON, "LON"),
+            (reply::LAST_UPLOAD, "LAST_UPLOAD"),
+            (reply::NET, "NET"),
+            (reply::READING, "READING"),
+            (reply::SAVE_FAILED, "SAVE_FAILED"),
+            (reply::ERROR, "ERROR"),
+            // Values.
+            (reply::CONNECTED, "connected"),
+            (reply::DISCONNECTED, "disconnected"),
+            (reply::NO_IP, "0.0.0.0"),
+            (reply::NONE, "none"),
+            (reply::OPEN, "open"),
+            (reply::SECURED, "secured"),
+            (reply::FAILED_WIFI, "WIFI"),
+            (reply::FAILED_STORAGE, "STORAGE"),
         ];
         for (actual, expected) in commands.into_iter().chain(replies) {
             assert_eq!(actual, expected);
