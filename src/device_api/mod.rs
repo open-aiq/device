@@ -48,3 +48,29 @@ impl ApiResponse {
 
 #[cfg(target_os = "espidf")]
 pub mod esp;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The backend routes and headers, spelled out. If this fails, the
+    /// backend's device routes and auth middleware need the same change.
+    #[test]
+    fn contract_is_unchanged() {
+        assert_eq!(DEFAULT_BACKEND_BASE_URL, "https://api.air-iq.net/api/v1");
+        let routes = [
+            (DATA_PATH, "/data"),
+            (OTA_PATH, "/device/ota"),
+            (OTA_STATUS_PATH, "/device/ota/status"),
+            (LOGS_PATH, "/device/logs"),
+        ];
+        let headers = [
+            (DEVICE_ID_HEADER, "X-Device-ID"),
+            (DEVICE_KEY_HEADER, "X-Device-Key"),
+            (FIRMWARE_VERSION_HEADER, "X-Firmware-Version"),
+        ];
+        for (actual, expected) in routes.into_iter().chain(headers) {
+            assert_eq!(actual, expected);
+        }
+    }
+}
