@@ -120,7 +120,8 @@ impl StatusReport<'_> {
 pub enum OtaOutcome {
     /// No job, or only a status to report for one that already ran.
     Nothing,
-    /// The owner cancelled the job before or during the download.
+    /// The owner cancelled the job before the download started: the backend
+    /// answered the first progress report with 409.
     Cancelled,
     /// The check or the install failed.
     Failed,

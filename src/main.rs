@@ -662,7 +662,8 @@ impl Firmware {
         let result = ota::esp::install(job, &mut |percent| {
             state.ota_progress = Some(percent);
             render(display, state, wifi_status, config, now_ms);
-            // Stop if the owner cancelled the job mid-download.
+            // The backend only cancels approved jobs, so once the first report
+            // above went through, a 409 here shouldn't happen. Stop if it does.
             !reports.should_report(percent)
                 || ota::esp::report(
                     config,
