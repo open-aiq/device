@@ -10,6 +10,7 @@ use crate::{
     config::DeviceConfig,
     device_api::{esp::request, Method, LOGS_PATH},
     devlog::{CaptureLogger, BUFFER},
+    storage::keys::{BOOT_COUNT_KEY, SYS_NAMESPACE},
 };
 
 static CONSOLE: EspIdfLogger = EspIdfLogger::new(());
@@ -30,15 +31,15 @@ pub fn init() {
 /// Increments the persistent boot counter (NVS namespace `sys`, separate from the
 /// provisioning namespace so `CLEAR` does not reset it) and records the boot event.
 pub fn record_boot(partition: &EspDefaultNvsPartition, firmware_version: &str) {
-    let boot_count = match EspNvs::new(partition.clone(), "sys", true) {
+    let boot_count = match EspNvs::new(partition.clone(), SYS_NAMESPACE, true) {
         Ok(nvs) => {
             let next = nvs
-                .get_u32("boots")
+                .get_u32(BOOT_COUNT_KEY)
                 .ok()
                 .flatten()
                 .unwrap_or(0)
                 .wrapping_add(1);
-            if let Err(error) = nvs.set_u32("boots", next) {
+            if let Err(error) = nvs.set_u32(BOOT_COUNT_KEY, next) {
                 log::warn!("boot counter not saved: {error:?}");
             }
             next

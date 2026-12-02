@@ -26,12 +26,9 @@ pub trait KeyValue {
     fn erase_all(&self) -> Result<(), Self::Error>;
 }
 
-/// The key holding the whole config as JSON.
-pub const CONFIG_KEY: &str = "cfg";
+pub mod keys;
 
-/// The one-key-per-setting layout from firmware 0.4.5 and earlier:
-/// SSID, password, latitude, longitude, device ID and device key.
-pub const LEGACY_KEYS: [&str; 6] = ["ssid", "pass", "lat", "lon", "devid", "devkey"];
+pub use keys::{CONFIG_KEY, LEGACY_KEYS};
 
 #[derive(Debug, PartialEq)]
 pub enum StoreError<E> {
