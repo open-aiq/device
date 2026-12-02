@@ -4,8 +4,16 @@
 //! short bursts. Every cycle wakes the sensor, waits for the fan to settle,
 //! averages every frame for a short window, then sleeps until the next cycle.
 //! The why, with sources, is on the docs site's particle sensor page.
+//!
+//! Every sampling and upload interval lives in the block below; the docs
+//! site's timing table is generated from it.
 
-use crate::UPLOAD_INTERVAL_MS;
+/// How often the SHT30 is read and the screen and BLE live view get a fresh
+/// sample. The SHT30 is also read once right after boot.
+pub const CLIMATE_INTERVAL_MS: u64 = 20_000;
+
+/// How often the averaged reading is uploaded.
+pub const UPLOAD_INTERVAL_MS: u64 = 10 * 60_000;
 
 /// One wake, warm-up, sample and sleep cycle: two per 10-minute upload.
 pub const PMS_CYCLE_MS: u64 = 5 * 60_000;
@@ -24,6 +32,9 @@ pub const PMS_REWAKE_AFTER_MS: u64 = 5_000;
 
 /// How many times one burst re-sends the wake before giving up until the next.
 pub const PMS_REWAKES: u32 = 3;
+
+/// Failed reads in a row that count as a fault, even mid-burst.
+pub const PMS_ERRORS_FOR_FAULT: u32 = 5;
 
 // Checked at compile time, so a future edit can't quietly break them.
 const _: () = assert!(PMS_WARM_UP_MS >= 30_000, "datasheet minimum warm-up");
@@ -140,9 +151,6 @@ impl PmsDutyCycle {
                 .is_some_and(|since| now_ms.saturating_sub(since) >= PMS_WARM_UP_MS)
     }
 }
-
-/// Failed reads in a row that count as a fault, even mid-burst.
-pub const PMS_ERRORS_FOR_FAULT: u32 = 5;
 
 /// Whether the PMS5003 is delivering. A burst with no frames, or reads
 /// failing in a row, is a fault: LED code 1 and `no PM reading` on screen.

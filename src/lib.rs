@@ -16,9 +16,7 @@ pub mod storage;
 pub mod telemetry;
 pub mod wifi;
 
-/// How often the SHT30 is read and the screen and BLE live view get a fresh sample.
-pub const CLIMATE_INTERVAL_MS: u64 = 20_000;
-pub const UPLOAD_INTERVAL_MS: u64 = 10 * 60_000;
+pub use sensors::schedule::{CLIMATE_INTERVAL_MS, UPLOAD_INTERVAL_MS};
 /// Firmware version reported over BLE (`FW:`) and HTTP (`X-Firmware-Version`).
 pub const FIRMWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
