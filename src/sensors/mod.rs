@@ -52,6 +52,20 @@ pub struct PmReading {
     pub pm1_0: u16,
     pub pm2_5: u16,
     pub pm10_0: u16,
+    /// Particles over 0.3 µm in 0.1 L of air. Even clean indoor air has
+    /// hundreds, so a frame with none means the laser or fan isn't working.
+    pub particles_0_3um: u16,
+}
+
+impl PmReading {
+    /// Whether the sensor counted nothing at all: every concentration and
+    /// the smallest particle count are 0. The PMS5003 sends frames like this
+    /// with a valid checksum while its fan or laser isn't running (just
+    /// after a wake, or when it stalls), so they aren't clean air and must
+    /// never be averaged. Clean air still counts particles.
+    pub fn measured_nothing(&self) -> bool {
+        self.pm1_0 == 0 && self.pm2_5 == 0 && self.pm10_0 == 0 && self.particles_0_3um == 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -188,6 +202,7 @@ pub fn parse_pms5003_frame(frame: &[u8]) -> Result<PmReading, SensorError> {
         pm1_0: word(10),
         pm2_5: word(12),
         pm10_0: word(14),
+        particles_0_3um: word(16),
     })
 }
 
@@ -313,6 +328,11 @@ mod tests {
         frame[12..14].copy_from_slice(&pm2_5.to_be_bytes());
         frame[14] = 0;
         frame[15] = 18;
+        frame[16..18].copy_from_slice(&900u16.to_be_bytes());
+        with_checksum(frame)
+    }
+
+    fn with_checksum(mut frame: [u8; 32]) -> [u8; 32] {
         let checksum = frame[..30]
             .iter()
             .map(|v| u16::from(*v))
@@ -320,6 +340,30 @@ mod tests {
             .to_be_bytes();
         frame[30..32].copy_from_slice(&checksum);
         frame
+    }
+
+    #[test]
+    fn reads_the_particle_count() {
+        let reading = parse_pms5003_frame(&pms_frame(12)).unwrap();
+        assert_eq!(reading.particles_0_3um, 900);
+        assert!(!reading.measured_nothing());
+    }
+
+    #[test]
+    fn a_frame_with_nothing_counted_is_not_clean_air() {
+        // What the sensor sends with its fan or laser off: a valid frame of 0s.
+        let mut header = [0u8; 32];
+        header[..4].copy_from_slice(&[0x42, 0x4d, 0, 28]);
+        let dead = parse_pms5003_frame(&with_checksum(header)).unwrap();
+        assert_eq!(dead.pm2_5, 0);
+        assert!(dead.measured_nothing());
+
+        // Really clean air: 0 µg/m³, but it still counts particles.
+        let mut clean = header;
+        clean[16..18].copy_from_slice(&150u16.to_be_bytes());
+        let clean = parse_pms5003_frame(&with_checksum(clean)).unwrap();
+        assert_eq!(clean.pm2_5, 0);
+        assert!(!clean.measured_nothing());
     }
 
     #[test]
