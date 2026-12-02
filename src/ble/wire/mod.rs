@@ -26,13 +26,25 @@ pub const LIST_SEPARATOR: char = ',';
 
 #[cfg(test)]
 mod tests {
-    use super::{command, reply, ErrorCode};
+    use super::{command, reply, service, ErrorCode};
 
     /// The one place the wire strings are spelled out. If this fails, the
-    /// app (`app/lib/ble/protocol.dart`) and the protocol docs need the same
-    /// change.
+    /// app (`app/lib/ble/protocol.dart`) needs the same change; the docs
+    /// site reads these files.
     #[test]
     fn wire_format_is_unchanged() {
+        let uuids = [
+            (
+                service::NUS_SERVICE_UUID,
+                "6E400001-B5A3-F393-E0A9-E50E24DCCA9E",
+            ),
+            (service::NUS_RX_UUID, "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"),
+            (service::NUS_TX_UUID, "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"),
+        ];
+        for (actual, expected) in uuids {
+            assert_eq!(actual, expected);
+        }
+
         let commands = [
             (command::PING, "PING"),
             (command::STATUS, "STATUS"),
@@ -125,5 +137,10 @@ mod tests {
         for (code, expected) in errors {
             assert_eq!(reply::error(code), expected);
         }
+        assert_eq!(
+            ErrorCode::ALL.to_vec(),
+            errors.map(|(code, _)| code).to_vec(),
+            "ErrorCode::ALL lists every code once, in order"
+        );
     }
 }
