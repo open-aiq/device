@@ -1,0 +1,34 @@
+# Tells the docs site that main moved, so it checks its references into this
+# repo's code (file paths, symbols, extracted values) against main right away,
+# instead of finding a broken one at the next release. The docs workflow that
+# answers is refs.yml in open-aiq/docs (event `code-push`).
+name: Docs references
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Ask the docs site to check its references
+    runs-on: ubuntu-latest
+    steps:
+      # The same App as release.yml, with a token for the docs repository.
+      - id: docs-app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: docs
+      - name: Send code-push to the docs repository
+        env:
+          GH_TOKEN: ${{ steps.docs-app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+        run: |
+          jq -n --arg repo device --arg sha "$SHA" \
+            '{event_type: "code-push", client_payload: {repo: $repo, sha: $sha}}' |
+            gh api "repos/$OWNER/docs/dispatches" --input -
