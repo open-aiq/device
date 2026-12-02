@@ -336,6 +336,17 @@ mod tests {
         assert_eq!(sent, 5, "0, 25, 50, 75 and 100");
     }
 
+    /// Values the backend shares. If this fails, the backend's OTA status
+    /// handler needs the same change.
+    #[test]
+    fn backend_limits_are_unchanged() {
+        assert_eq!(JOB_GONE, 409);
+        assert_eq!(ERROR_MAX_CHARS, 500);
+        assert_eq!(VERIFY_DEADLINE_MS, 300_000);
+        assert_eq!(SCREEN_STEP_PERCENT, 10);
+        assert_eq!(REPORT_STEP_PERCENT, 25);
+    }
+
     #[test]
     fn reports_progress_at_screen_steps_in_each_quarter() {
         // As main.rs wires it: install() calls back only at screen steps,
