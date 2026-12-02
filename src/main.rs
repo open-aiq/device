@@ -639,6 +639,7 @@ impl Firmware {
         );
         if first == Some(JOB_GONE) {
             log::warn!(target: "event::ota", "update to {} was cancelled", job.version);
+            devlog::esp::flush(&self.config);
             return OtaOutcome::Cancelled;
         }
         self.state.ota_progress = Some(0);
