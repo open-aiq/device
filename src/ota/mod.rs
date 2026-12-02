@@ -21,8 +21,10 @@ pub const VERIFY_DEADLINE_MS: u64 = 5 * 60_000;
 /// Download progress goes to the screen at every 10 % step.
 pub const SCREEN_STEP_PERCENT: u8 = 10;
 
-/// Download progress goes to the backend at 0 % and every 25 % step, which is
-/// plenty for the app's progress bar.
+/// Download progress goes to the backend at 0 %, then once per 25 % band.
+/// The band is checked only at screen steps (see [`SCREEN_STEP_PERCENT`]), so
+/// with 10 % screen steps the reports land at about 0, 30, 50, 80 and 100 %.
+/// That's plenty for the app's progress bar.
 pub const REPORT_STEP_PERCENT: u8 = 25;
 
 /// HTTP status the backend gives a report for a job that was cancelled or
@@ -331,6 +333,20 @@ mod tests {
         let mut reports = ProgressThrottle::every(REPORT_STEP_PERCENT);
         let sent = (0..=100).filter(|p| reports.should_report(*p)).count();
         assert_eq!(sent, 5, "0, 25, 50, 75 and 100");
+    }
+
+    #[test]
+    fn reports_progress_at_screen_steps_in_each_quarter() {
+        // As main.rs wires it: install() calls back only at screen steps,
+        // and the report throttle is seeded with the 0 % report sent first.
+        let mut screen = ProgressThrottle::default();
+        let mut reports = ProgressThrottle::every(REPORT_STEP_PERCENT);
+        reports.should_report(0);
+        let sent: Vec<u8> = (0..=100)
+            .filter(|p| screen.should_report(*p))
+            .filter(|p| reports.should_report(*p))
+            .collect();
+        assert_eq!(sent, [30, 50, 80, 100], "after the first 0 % report");
     }
 
     #[test]
