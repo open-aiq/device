@@ -19,3 +19,22 @@ pub const SYS_NAMESPACE: &str = "sys";
 /// Key in [`SYS_NAMESPACE`]: a `u32` boot counter, sent with every device log
 /// entry as `boot_count`.
 pub const BOOT_COUNT_KEY: &str = "boots";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Renaming any of these strands what a monitor already saved, and a
+    /// rollback to older firmware would lose its settings.
+    #[test]
+    fn layout_is_unchanged() {
+        assert_eq!(CONFIG_NAMESPACE, "config");
+        assert_eq!(CONFIG_KEY, "cfg");
+        assert_eq!(
+            LEGACY_KEYS,
+            ["ssid", "pass", "lat", "lon", "devid", "devkey"]
+        );
+        assert_eq!(SYS_NAMESPACE, "sys");
+        assert_eq!(BOOT_COUNT_KEY, "boots");
+    }
+}
