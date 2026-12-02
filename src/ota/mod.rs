@@ -13,8 +13,25 @@ use sha2::{Digest, Sha256};
 
 use crate::ble::reply;
 
+// Every OTA timing and limit lives in this block; the docs site reads it.
+
 /// A pending-verify image that cannot upload within this time rolls itself back.
 pub const VERIFY_DEADLINE_MS: u64 = 5 * 60_000;
+
+/// Download progress goes to the screen at every 10 % step.
+pub const SCREEN_STEP_PERCENT: u8 = 10;
+
+/// Download progress goes to the backend at 0 % and every 25 % step, which is
+/// plenty for the app's progress bar.
+pub const REPORT_STEP_PERCENT: u8 = 25;
+
+/// HTTP status the backend gives a report for a job that was cancelled or
+/// has already finished. During a download it means: stop, keep the current
+/// image and answer a waiting phone with `OTA:NONE`.
+pub const JOB_GONE: u16 = 409;
+
+/// The backend rejects a status report whose `error` is longer than this.
+pub const ERROR_MAX_CHARS: usize = 500;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct OtaJob {
@@ -82,9 +99,6 @@ pub struct StatusReport<'a> {
     pub version: &'a str,
 }
 
-/// The backend rejects a status report whose `error` is longer than this.
-pub const ERROR_MAX_CHARS: usize = 500;
-
 /// Cuts an error message to what the backend accepts, so a long one still
 /// gets reported.
 pub fn report_error(message: &str) -> String {
@@ -118,15 +132,6 @@ impl OtaOutcome {
         }
     }
 }
-
-/// HTTP status the backend gives a report for a job that was cancelled or
-/// has already finished.
-pub const JOB_GONE: u16 = 409;
-
-/// Download progress goes to the screen at every 10 % step, and to the
-/// backend at every 25 % step, which is plenty for the app's progress bar.
-pub const SCREEN_STEP_PERCENT: u8 = 10;
-pub const REPORT_STEP_PERCENT: u8 = 25;
 
 /// The install stopped because the job was cancelled.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
