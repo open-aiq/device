@@ -222,6 +222,21 @@ impl PmsHealth {
 mod tests {
     use super::*;
 
+    /// The timings the docs and the app describe (readings every 20 s,
+    /// uploads every 10 min, a burst every 5 min). If this fails, update
+    /// them too.
+    #[test]
+    fn intervals_are_unchanged() {
+        assert_eq!(CLIMATE_INTERVAL_MS, 20_000);
+        assert_eq!(UPLOAD_INTERVAL_MS, 600_000);
+        assert_eq!(PMS_CYCLE_MS, 300_000);
+        assert_eq!(PMS_WARM_UP_MS, 30_000);
+        assert_eq!(PMS_SAMPLE_MS, 30_000);
+        assert_eq!(PMS_REWAKE_AFTER_MS, 5_000);
+        assert_eq!(PMS_REWAKES, 3);
+        assert_eq!(PMS_ERRORS_FOR_FAULT, 5);
+    }
+
     #[test]
     fn health_faults_on_an_empty_burst_until_a_frame_counts() {
         let mut health = PmsHealth::new(true);
