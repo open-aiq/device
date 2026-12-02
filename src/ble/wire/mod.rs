@@ -6,8 +6,9 @@
 //! - [`error`]: the codes after `ERROR:`
 //!
 //! Mirrors `Command`, `Setter`, `Reply` and `DeviceErrorCode` in
-//! `app/lib/ble/protocol.dart`; keep the two in step. The docs site's BLE page
-//! is generated from these files.
+//! `app/lib/ble/protocol.dart`; keep the two in step. docs.air-iq.net reads
+//! these files from each shipped release, so keep each entry as a `///` doc
+//! followed by its `pub const` or table row.
 //!
 //! Lines are `KEY` or `KEY:value`. Build them with the helpers in [`reply`]
 //! rather than `format!` at the call site.

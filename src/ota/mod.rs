@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 
 use crate::ble::reply;
 
-// Every OTA timing and limit lives in this block; the docs site reads it.
+// Every OTA timing and limit lives in this block. docs.air-iq.net reads it
+// from each shipped release: keep each entry a `///` doc plus a `pub const`.
 
 /// A pending-verify image that cannot upload within this time rolls itself back.
 pub const VERIFY_DEADLINE_MS: u64 = 5 * 60_000;

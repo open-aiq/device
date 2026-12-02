@@ -5,8 +5,9 @@
 //! averages every frame for a short window, then sleeps until the next cycle.
 //! The why, with sources, is on the docs site's particle sensor page.
 //!
-//! Every sampling and upload interval lives in the block below; the docs
-//! site's timing table is generated from it.
+//! Every sampling and upload interval lives in the block below.
+//! docs.air-iq.net reads this block from each shipped release, so keep each
+//! entry as a `///` doc followed by `pub const NAME: u64 = <value>;`.
 
 /// How often the SHT30 is read and the screen and BLE live view get a fresh
 /// sample. The SHT30 is also read once right after boot.

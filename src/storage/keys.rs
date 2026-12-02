@@ -1,5 +1,6 @@
-//! Every NVS namespace and key the firmware uses, in one place. The docs
-//! site's NVS table is generated from this file.
+//! Every NVS namespace and key the firmware uses, in one place.
+//! docs.air-iq.net reads this file from each shipped release, so keep each
+//! entry as a `///` doc followed by its `pub const`.
 
 /// Namespace holding the provisioning. `CLEAR` erases all of it.
 pub const CONFIG_NAMESPACE: &str = "config";

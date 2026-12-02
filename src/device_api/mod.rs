@@ -1,6 +1,7 @@
 //! The device's side of the backend API: where it sends requests, the
-//! routes it calls and the headers that authenticate it. The docs site's
-//! device API table is generated from this block.
+//! routes it calls and the headers that authenticate it. docs.air-iq.net
+//! reads this block from each shipped release, so keep each entry as a `///`
+//! doc followed by its `pub const`.
 
 /// The backend the firmware talks to unless a development build sets
 /// `BACKEND_BASE_URL` (a release refuses to build with it set).
