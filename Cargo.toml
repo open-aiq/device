@@ -35,5 +35,9 @@ embedded-svc = "0.29"
 esp-idf-svc = "0.53.0"
 esp32-nimble = "0.13"
 
+[dev-dependencies]
+# Parses README.md for the src/readme.rs check (make ci:readme).
+pulldown-cmark = { version = "0.13.6", default-features = false }
+
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }

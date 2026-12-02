@@ -1,6 +1,6 @@
 # Checks every PR into main with the host steps of `make ci`: formatting,
-# the library tests and Clippy on the library. They need no ESP toolchain,
-# so they're quick and don't depend on large downloads.
+# the README stub, the library tests and Clippy on the library. They need no
+# ESP toolchain, so they're quick and don't depend on large downloads.
 #
 # The firmware itself (both OLED builds) is built on your Mac: `make ci` and
 # `make release` run `make ci:firmware`. To build it online anyway, run the
@@ -40,5 +40,6 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: make ci:format
+      - run: make ci:readme
       - run: make ci:test
       - run: make ci:lint

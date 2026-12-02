@@ -10,6 +10,8 @@ pub mod display;
 pub mod led;
 pub mod lines;
 pub mod ota;
+#[cfg(test)]
+mod readme;
 pub mod selftest;
 pub mod sensors;
 pub mod storage;
