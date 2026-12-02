@@ -5,8 +5,8 @@
 //! - [`reply`]: every line the device sends back
 //! - [`error`]: the codes after `ERROR:`
 //!
-//! Mirrors `Command`, `Setter`, `Reply` and `DeviceErrorCode` in
-//! `app/lib/ble/protocol.dart`; keep the two in step. docs.air-iq.net reads
+//! Mirrors `Command`, `Setter`, `Reply`, `DeviceErrorCode` and the NUS UUIDs
+//! in `app/lib/ble/wire.dart`; keep the two in step. docs.air-iq.net reads
 //! these files from each shipped release, so keep each entry as a `///` doc
 //! followed by its `pub const` or table row.
 //!
@@ -30,8 +30,8 @@ mod tests {
     use super::{command, reply, service, ErrorCode};
 
     /// The one place the wire strings are spelled out. If this fails, the
-    /// app (`app/lib/ble/protocol.dart`) needs the same change; the docs
-    /// site reads these files.
+    /// app (`app/lib/ble/wire.dart`, pinned by `test/ble/wire_test.dart`)
+    /// needs the same change, and docs.air-iq.net reads these files.
     #[test]
     fn wire_format_is_unchanged() {
         let uuids = [
