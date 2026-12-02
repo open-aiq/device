@@ -1,0 +1,129 @@
+//! The BLE provisioning contract, one file per part:
+//!
+//! - [`service`]: the GATT service and its UUIDs
+//! - [`command`]: every command the phone sends
+//! - [`reply`]: every line the device sends back
+//! - [`error`]: the codes after `ERROR:`
+//!
+//! Mirrors `Command`, `Setter`, `Reply` and `DeviceErrorCode` in
+//! `app/lib/ble/protocol.dart`; keep the two in step. The docs site's BLE page
+//! is generated from these files.
+//!
+//! Lines are `KEY` or `KEY:value`. Build them with the helpers in [`reply`]
+//! rather than `format!` at the call site.
+
+pub mod command;
+pub mod error;
+pub mod reply;
+pub mod service;
+
+pub use error::ErrorCode;
+
+/// Splits a key from its value, as in `SSID:home`.
+pub const SEPARATOR: char = ':';
+/// Splits the parts of a value, as in `NET:-61,open,Home`.
+pub const LIST_SEPARATOR: char = ',';
+
+#[cfg(test)]
+mod tests {
+    use super::{command, reply, ErrorCode};
+
+    /// The one place the wire strings are spelled out. If this fails, the
+    /// app (`app/lib/ble/protocol.dart`) and the protocol docs need the same
+    /// change.
+    #[test]
+    fn wire_format_is_unchanged() {
+        let commands = [
+            (command::PING, "PING"),
+            (command::STATUS, "STATUS"),
+            (command::INFO, "INFO"),
+            (command::SCAN, "SCAN"),
+            (command::READ, "READ"),
+            (command::LIVE_ON, "LIVE:ON"),
+            (command::LIVE_OFF, "LIVE:OFF"),
+            (command::OTA_CHECK, "OTA:CHECK"),
+            (command::SAVE, "SAVE"),
+            (command::LOAD, "LOAD"),
+            (command::CLEAR, "CLEAR"),
+            (command::SSID, "SSID"),
+            (command::PASS, "PASS"),
+            (command::LAT, "LAT"),
+            (command::LON, "LON"),
+            (command::DEVID, "DEVID"),
+            (command::DEVKEY, "DEVKEY"),
+        ];
+        let replies = [
+            (reply::PONG, "PONG"),
+            (reply::INFO_BEGIN, "INFO_BEGIN"),
+            (reply::INFO_END, "INFO_END"),
+            (reply::SCAN_BEGIN, "SCAN_BEGIN"),
+            (reply::SCAN_END, "SCAN_END"),
+            (reply::SAVE_BEGIN, "SAVE_BEGIN"),
+            (reply::SAVE_END, "SAVE_END"),
+            (reply::LOAD_BEGIN, "LOAD_BEGIN"),
+            (reply::LOAD_END, "LOAD_END"),
+            (reply::WIFI_CONNECTING, "WIFI_CONNECTING"),
+            (reply::SAVE_OK, "SAVE_OK"),
+            (reply::CLEARED, "CLEARED all stored config"),
+            (reply::OK_LIVE_ON, "OK: live on"),
+            (reply::OK_LIVE_OFF, "OK: live off"),
+            (reply::OK_OTA_CHECK, "OK: ota check"),
+            (reply::OK_PASSWORD_SET, "OK: password set"),
+            (reply::OK_DEVICE_KEY_SET, "OK: device key set"),
+            (reply::OTA_NONE, "OTA:NONE"),
+            (reply::OTA_FAILED, "OTA:FAILED"),
+        ];
+        for (actual, expected) in commands.into_iter().chain(replies) {
+            assert_eq!(actual, expected);
+        }
+
+        assert_eq!(reply::field(reply::FW, "1.2.3"), "FW:1.2.3");
+        assert_eq!(reply::flag(reply::DEVKEY_SET, true), "DEVKEY_SET:1");
+        assert_eq!(reply::flag(reply::PASS_SET, false), "PASS_SET:0");
+        assert_eq!(
+            reply::list(reply::NET, &[&-61, &reply::OPEN, &"My, Wifi"]),
+            "NET:-61,open,My, Wifi"
+        );
+        assert_eq!(
+            reply::list(reply::LAST_UPLOAD, &[&201, &42]),
+            "LAST_UPLOAD:201,42"
+        );
+        assert_eq!(
+            reply::field(reply::LAST_UPLOAD, reply::NONE),
+            "LAST_UPLOAD:none"
+        );
+        assert_eq!(
+            reply::field(reply::SAVE_FAILED, reply::FAILED_STORAGE),
+            "SAVE_FAILED:STORAGE"
+        );
+        assert_eq!(
+            reply::field(reply::WIFI, reply::wifi(true)),
+            "WIFI:connected"
+        );
+        assert_eq!(reply::field(reply::READING, "{}"), "READING:{}");
+        assert_eq!(
+            reply::ok_set(command::LAT, "24.860700"),
+            "OK: LAT set to 24.860700"
+        );
+        assert_eq!(reply::ota_starting("1.4.0"), "OTA:STARTING 1.4.0");
+        assert_eq!(reply::status(false, None), "WiFi: disconnected IP: 0.0.0.0");
+        assert_eq!(
+            reply::status(true, Some("10.0.0.7")),
+            "WiFi: connected IP: 10.0.0.7"
+        );
+
+        let errors = [
+            (ErrorCode::Scan, "ERROR:SCAN"),
+            (ErrorCode::NoReading, "ERROR:NO_READING"),
+            (ErrorCode::Storage, "ERROR:STORAGE"),
+            (ErrorCode::CommandTooLong, "ERROR:COMMAND_TOO_LONG"),
+            (ErrorCode::InvalidUtf8, "ERROR:INVALID_UTF8"),
+            (ErrorCode::InvalidLat, "ERROR:INVALID_LAT"),
+            (ErrorCode::InvalidLon, "ERROR:INVALID_LON"),
+            (ErrorCode::UnknownCommand, "ERROR:UNKNOWN_COMMAND"),
+        ];
+        for (code, expected) in errors {
+            assert_eq!(reply::error(code), expected);
+        }
+    }
+}

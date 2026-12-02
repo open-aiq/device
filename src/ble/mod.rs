@@ -1,13 +1,11 @@
 pub mod handler;
 pub mod wire;
 
+pub use wire::service::{NUS_RX_UUID, NUS_SERVICE_UUID, NUS_TX_UUID};
 pub use wire::{command, reply, ErrorCode};
 
 use crate::lines::LineAssembler;
 
-pub const NUS_SERVICE_UUID: &str = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
-pub const NUS_RX_UUID: &str = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
-pub const NUS_TX_UUID: &str = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 pub const RX_BUFFER_LIMIT: usize = 512;
 /// The ATT MTU before the phone and device agree on a bigger one.
 pub const DEFAULT_MTU: u16 = 23;
