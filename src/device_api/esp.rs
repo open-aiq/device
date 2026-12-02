@@ -5,8 +5,11 @@ use embedded_svc::{
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 
 use crate::{
-    config::{DeviceConfig, BACKEND_BASE_URL},
-    device_api::{ApiResponse, Method, FIRMWARE_VERSION_HEADER},
+    config::DeviceConfig,
+    device_api::{
+        ApiResponse, Method, BACKEND_BASE_URL, DEVICE_ID_HEADER, DEVICE_KEY_HEADER,
+        FIRMWARE_VERSION_HEADER,
+    },
     FIRMWARE_VERSION,
 };
 
@@ -41,8 +44,8 @@ pub fn request(
     let content_length = body.map(|value| value.len().to_string());
     let mut headers = vec![
         ("accept", "application/json"),
-        ("X-Device-ID", config.device_id.as_str()),
-        ("X-Device-Key", config.device_key.as_str()),
+        (DEVICE_ID_HEADER, config.device_id.as_str()),
+        (DEVICE_KEY_HEADER, config.device_key.as_str()),
         (FIRMWARE_VERSION_HEADER, FIRMWARE_VERSION),
     ];
     if let Some(length) = content_length.as_deref() {

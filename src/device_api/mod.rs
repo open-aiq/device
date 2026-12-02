@@ -1,9 +1,31 @@
-//! Device-authenticated backend endpoints (`X-Device-ID` / `X-Device-Key`).
+//! The device's side of the backend API: where it sends requests, the
+//! routes it calls and the headers that authenticate it. The docs site's
+//! device API table is generated from this block.
 
+/// The backend the firmware talks to unless a development build sets
+/// `BACKEND_BASE_URL` (a release refuses to build with it set).
+pub const DEFAULT_BACKEND_BASE_URL: &str = "https://api.air-iq.net/api/v1";
+
+/// The backend this build talks to. Every route below is appended to it.
+pub const BACKEND_BASE_URL: &str = match option_env!("BACKEND_BASE_URL") {
+    Some(value) => value,
+    None => DEFAULT_BACKEND_BASE_URL,
+};
+
+/// `POST`: the averaged reading, every upload interval.
 pub const DATA_PATH: &str = "/data";
+/// `GET`: the approved update job, after each good upload or on `OTA:CHECK`.
 pub const OTA_PATH: &str = "/device/ota";
+/// `POST`: update progress: `downloading`, `installing`, `succeeded`, `failed`.
 pub const OTA_STATUS_PATH: &str = "/device/ota/status";
+/// `POST`: a batch of device log entries.
 pub const LOGS_PATH: &str = "/device/logs";
+
+/// The device ID from the dashboard, sent on every request.
+pub const DEVICE_ID_HEADER: &str = "X-Device-ID";
+/// The device key from the dashboard, sent on every request.
+pub const DEVICE_KEY_HEADER: &str = "X-Device-Key";
+/// The running firmware version (`CARGO_PKG_VERSION`), sent on every request.
 pub const FIRMWARE_VERSION_HEADER: &str = "X-Firmware-Version";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
