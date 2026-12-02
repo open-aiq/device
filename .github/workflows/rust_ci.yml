@@ -26,14 +26,17 @@ jobs:
     # already checked, so skip it.
     if: github.head_ref != 'deploy'
     env:
-      # rust-toolchain.toml pins the Xtensa "esp" toolchain for firmware builds;
-      # the host library checks run on stable.
-      RUSTUP_TOOLCHAIN: stable
+      # The Makefile runs the host steps on HOST_TOOLCHAIN, not on the Xtensa
+      # "esp" toolchain that rust-toolchain.toml names for firmware builds.
       HOST_TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Read the toolchain pins
+        id: pins
+        run: make --silent toolchain:pins >>"$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ steps.pins.outputs.host }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: make ci:format

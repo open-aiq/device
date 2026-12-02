@@ -21,6 +21,9 @@ jobs:
         oled: [sh1106, ssd1306]
     steps:
       - uses: actions/checkout@v4
+      - name: Read the toolchain pins
+        id: pins
+        run: make --silent toolchain:pins >>"$GITHUB_OUTPUT"
       - uses: esp-rs/xtensa-toolchain@v1.6
         # espup asks the GitHub API for the latest toolchain; without a token
         # it shares the runner's anonymous rate limit and can fail.
@@ -28,6 +31,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           default: true
+          version: ${{ steps.pins.outputs.esp }}
           buildtargets: esp32s3
           ldproxy: true
       - uses: Swatinem/rust-cache@v2

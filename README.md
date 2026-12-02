@@ -192,6 +192,12 @@ Need a fresh start? `make clean` deletes `target/`, `dist/` and `.embuild/`
 `make ci:clean` does the same for `target/` and `.embuild/`, then runs
 `make ci`, so you know nothing cached is hiding a problem.
 
+The Rust versions are pinned in the `Makefile`: `ESP_TOOLCHAIN` for the firmware
+(installed by `espup`) and `HOST_TOOLCHAIN` for the host steps. CI reads the
+same pins. You only need [rustup](https://rustup.rs): run `make init` once and
+it installs both toolchains plus `ldproxy` and `espflash`. `make ci` checks
+them again before anything else.
+
 Use `HOST_TARGET=x86_64-unknown-linux-gnu` on Linux. `cargo fmt` rewrites source;
 CI uses `cargo fmt -- --check`. Clippy uses `-D warnings`.
 
