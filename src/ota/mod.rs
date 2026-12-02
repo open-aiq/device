@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn throttles_progress_to_ten_percent_steps() {
+    fn throttles_progress_to_screen_and_report_steps() {
         let mut throttle = ProgressThrottle::default();
         assert!(throttle.should_report(0));
         assert!(!throttle.should_report(5));
