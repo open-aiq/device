@@ -99,8 +99,14 @@ test:
 	$(HOST_CARGO) test --lib --target $(HOST_TARGET)
 
 ## readme: Check README.md is the link stub (src/readme.rs) — make readme [HOST_TARGET=...]
+# Fails unless the real-README test actually ran: a renamed module or a cfg
+# change would otherwise match no tests, and cargo exits 0.
 readme:
-	$(HOST_CARGO) test --lib --target $(HOST_TARGET) readme::
+	@out=$$($(HOST_CARGO) test --lib --target $(HOST_TARGET) readme:: 2>&1); \
+	status=$$?; echo "$$out"; \
+	test $$status -eq 0 || exit $$status; \
+	echo "$$out" | grep -q '^test readme::readme_matches_the_template \.\.\. ok$$' \
+	  || { echo "README check didn't run (readme::readme_matches_the_template)"; exit 1; }
 
 ## screens: Print every OLED screen as ASCII art, to check a layout without hardware
 screens:
