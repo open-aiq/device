@@ -28,6 +28,12 @@ pub const DEVICE_ID_HEADER: &str = "X-Device-ID";
 pub const DEVICE_KEY_HEADER: &str = "X-Device-Key";
 /// The running firmware version (`CARGO_PKG_VERSION`), sent on every request.
 pub const FIRMWARE_VERSION_HEADER: &str = "X-Firmware-Version";
+/// Sent on every request, so the backend answers in JSON.
+pub const ACCEPT_HEADER: &str = "accept";
+/// Sent with every request body.
+pub const CONTENT_TYPE_HEADER: &str = "content-type";
+/// The media type of every request and response body.
+pub const JSON_MEDIA_TYPE: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Method {

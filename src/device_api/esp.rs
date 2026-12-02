@@ -7,8 +7,8 @@ use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use crate::{
     config::DeviceConfig,
     device_api::{
-        ApiResponse, Method, BACKEND_BASE_URL, DEVICE_ID_HEADER, DEVICE_KEY_HEADER,
-        FIRMWARE_VERSION_HEADER,
+        ApiResponse, Method, ACCEPT_HEADER, BACKEND_BASE_URL, CONTENT_TYPE_HEADER,
+        DEVICE_ID_HEADER, DEVICE_KEY_HEADER, FIRMWARE_VERSION_HEADER, JSON_MEDIA_TYPE,
     },
     FIRMWARE_VERSION,
 };
@@ -43,13 +43,13 @@ pub fn request(
     let mut client = http_client(REQUEST_TIMEOUT_SECS)?;
     let content_length = body.map(|value| value.len().to_string());
     let mut headers = vec![
-        ("accept", "application/json"),
+        (ACCEPT_HEADER, JSON_MEDIA_TYPE),
         (DEVICE_ID_HEADER, config.device_id.as_str()),
         (DEVICE_KEY_HEADER, config.device_key.as_str()),
         (FIRMWARE_VERSION_HEADER, FIRMWARE_VERSION),
     ];
     if let Some(length) = content_length.as_deref() {
-        headers.push(("content-type", "application/json"));
+        headers.push((CONTENT_TYPE_HEADER, JSON_MEDIA_TYPE));
         headers.push(("content-length", length));
     }
     let url = format!("{BACKEND_BASE_URL}{path}");
