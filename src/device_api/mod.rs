@@ -75,9 +75,22 @@ mod tests {
             (DEVICE_ID_HEADER, "X-Device-ID"),
             (DEVICE_KEY_HEADER, "X-Device-Key"),
             (FIRMWARE_VERSION_HEADER, "X-Firmware-Version"),
+            (ACCEPT_HEADER, "accept"),
+            (CONTENT_TYPE_HEADER, "content-type"),
+            (JSON_MEDIA_TYPE, "application/json"),
         ];
         for (actual, expected) in routes.into_iter().chain(headers) {
             assert_eq!(actual, expected);
+        }
+    }
+
+    /// Without a BACKEND_BASE_URL override, the firmware talks to the
+    /// default backend.
+    #[test]
+    fn base_url_falls_back_to_the_default() {
+        match option_env!("BACKEND_BASE_URL") {
+            Some(value) => assert_eq!(BACKEND_BASE_URL, value),
+            None => assert_eq!(BACKEND_BASE_URL, DEFAULT_BACKEND_BASE_URL),
         }
     }
 }
