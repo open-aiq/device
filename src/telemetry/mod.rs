@@ -287,7 +287,7 @@ mod tests {
     }
 
     /// The `READING:` keys the app reads (`ReadingKey` in
-    /// `app/lib/ble/wire.dart`). A missing value is sent as null, never
+    /// `app/lib/ble/ble_wire.dart`). A missing value is sent as null, never
     /// left out. If this fails, the app needs the same change.
     #[test]
     fn live_reading_keys_are_unchanged() {

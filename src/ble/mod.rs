@@ -1,8 +1,8 @@
+pub mod ble_wire;
 pub mod handler;
-pub mod wire;
 
-pub use wire::service::{NUS_RX_UUID, NUS_SERVICE_UUID, NUS_TX_UUID};
-pub use wire::{command, reply, ErrorCode};
+pub use ble_wire::service::{NUS_RX_UUID, NUS_SERVICE_UUID, NUS_TX_UUID};
+pub use ble_wire::{command, reply, ErrorCode};
 
 use crate::lines::LineAssembler;
 
@@ -51,8 +51,8 @@ pub enum Command {
 fn setter<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let head = line.get(..key.len())?;
     let rest = &line[key.len()..];
-    (head.eq_ignore_ascii_case(key) && rest.starts_with(wire::SEPARATOR))
-        .then(|| &rest[wire::SEPARATOR.len_utf8()..])
+    (head.eq_ignore_ascii_case(key) && rest.starts_with(ble_wire::SEPARATOR))
+        .then(|| &rest[ble_wire::SEPARATOR.len_utf8()..])
 }
 
 /// A latitude or longitude: a finite number within `limit` degrees.
