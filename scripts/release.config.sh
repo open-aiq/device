@@ -63,6 +63,9 @@ build_artifacts() {
 		OLED_CONTROLLER="$controller" cargo build --release
 		bootloader="$(ls -t target/$TARGET/release/build/esp-idf-sys-*/out/build/bootloader/bootloader.bin 2>/dev/null | head -1)"
 		[ -n "$bootloader" ] || die "bootloader.bin not found in the esp-idf-sys build output"
+		# espflash.toml points every espflash call at target/bootloader.bin,
+		# so put the rollback bootloader there, as `make build` does.
+		cp "$bootloader" target/bootloader.bin
 		# OTA app image: what the device downloads for an over-the-air update.
 		espflash save-image --chip esp32s3 --partition-table "$PARTITIONS" \
 			"$ELF" "$out/airmonitor-$next-$controller-ota.bin"
