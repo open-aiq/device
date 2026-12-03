@@ -1,13 +1,11 @@
+pub mod ble_wire;
 pub mod handler;
-pub mod wire;
 
-pub use wire::{command, reply, ErrorCode};
+pub use ble_wire::service::{NUS_RX_UUID, NUS_SERVICE_UUID, NUS_TX_UUID};
+pub use ble_wire::{command, reply, ErrorCode};
 
 use crate::lines::LineAssembler;
 
-pub const NUS_SERVICE_UUID: &str = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
-pub const NUS_RX_UUID: &str = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
-pub const NUS_TX_UUID: &str = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 pub const RX_BUFFER_LIMIT: usize = 512;
 /// The ATT MTU before the phone and device agree on a bigger one.
 pub const DEFAULT_MTU: u16 = 23;
@@ -53,8 +51,8 @@ pub enum Command {
 fn setter<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let head = line.get(..key.len())?;
     let rest = &line[key.len()..];
-    (head.eq_ignore_ascii_case(key) && rest.starts_with(wire::SEPARATOR))
-        .then(|| &rest[wire::SEPARATOR.len_utf8()..])
+    (head.eq_ignore_ascii_case(key) && rest.starts_with(ble_wire::SEPARATOR))
+        .then(|| &rest[ble_wire::SEPARATOR.len_utf8()..])
 }
 
 /// A latitude or longitude: a finite number within `limit` degrees.

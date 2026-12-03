@@ -1,5 +1,6 @@
 //! Answers one BLE command. The replies are the wire format the app reads
-//! (`app/lib/ble/protocol.dart`), so the tests here spell them out.
+//! (`app/lib/ble/ble_wire.dart` and `protocol.dart`), so the tests here spell
+//! them out.
 
 use crate::{
     ble::{command, reply, BleTransport, Command, ErrorCode, FrameError},

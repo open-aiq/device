@@ -13,8 +13,28 @@ use sha2::{Digest, Sha256};
 
 use crate::ble::reply;
 
+// Every OTA timing and limit lives in this block. docs.air-iq.net reads it
+// from each shipped release: keep each entry a `///` doc plus a `pub const`.
+
 /// A pending-verify image that cannot upload within this time rolls itself back.
 pub const VERIFY_DEADLINE_MS: u64 = 5 * 60_000;
+
+/// Download progress goes to the screen at every 10 % step.
+pub const SCREEN_STEP_PERCENT: u8 = 10;
+
+/// Download progress goes to the backend at 0 %, then once per 25 % band.
+/// The band is checked only at screen steps (see [`SCREEN_STEP_PERCENT`]), so
+/// with 10 % screen steps the reports land at about 0, 30, 50, 80 and 100 %.
+/// That's plenty for the app's progress bar.
+pub const REPORT_STEP_PERCENT: u8 = 25;
+
+/// HTTP status the backend gives a report for a job that was cancelled or
+/// has already finished. During a download it means: stop, keep the current
+/// image and answer a waiting phone with `OTA:NONE`.
+pub const JOB_GONE: u16 = 409;
+
+/// The backend rejects a status report whose `error` is longer than this.
+pub const ERROR_MAX_CHARS: usize = 500;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct OtaJob {
@@ -82,9 +102,6 @@ pub struct StatusReport<'a> {
     pub version: &'a str,
 }
 
-/// The backend rejects a status report whose `error` is longer than this.
-pub const ERROR_MAX_CHARS: usize = 500;
-
 /// Cuts an error message to what the backend accepts, so a long one still
 /// gets reported.
 pub fn report_error(message: &str) -> String {
@@ -103,7 +120,8 @@ impl StatusReport<'_> {
 pub enum OtaOutcome {
     /// No job, or only a status to report for one that already ran.
     Nothing,
-    /// The owner cancelled the job before or during the download.
+    /// The owner cancelled the job before the download started: the backend
+    /// answered the first progress report with 409.
     Cancelled,
     /// The check or the install failed.
     Failed,
@@ -118,15 +136,6 @@ impl OtaOutcome {
         }
     }
 }
-
-/// HTTP status the backend gives a report for a job that was cancelled or
-/// has already finished.
-pub const JOB_GONE: u16 = 409;
-
-/// Download progress goes to the screen at every 10 % step, and to the
-/// backend at every 25 % step, which is plenty for the app's progress bar.
-pub const SCREEN_STEP_PERCENT: u8 = 10;
-pub const REPORT_STEP_PERCENT: u8 = 25;
 
 /// The install stopped because the job was cancelled.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -312,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn throttles_progress_to_ten_percent_steps() {
+    fn throttles_progress_to_screen_and_report_steps() {
         let mut throttle = ProgressThrottle::default();
         assert!(throttle.should_report(0));
         assert!(!throttle.should_report(5));
@@ -326,6 +335,31 @@ mod tests {
         let mut reports = ProgressThrottle::every(REPORT_STEP_PERCENT);
         let sent = (0..=100).filter(|p| reports.should_report(*p)).count();
         assert_eq!(sent, 5, "0, 25, 50, 75 and 100");
+    }
+
+    /// Values the backend shares. If this fails, the backend's OTA status
+    /// handler needs the same change.
+    #[test]
+    fn backend_limits_are_unchanged() {
+        assert_eq!(JOB_GONE, 409);
+        assert_eq!(ERROR_MAX_CHARS, 500);
+        assert_eq!(VERIFY_DEADLINE_MS, 300_000);
+        assert_eq!(SCREEN_STEP_PERCENT, 10);
+        assert_eq!(REPORT_STEP_PERCENT, 25);
+    }
+
+    #[test]
+    fn reports_progress_at_screen_steps_in_each_quarter() {
+        // As main.rs wires it: install() calls back only at screen steps,
+        // and the report throttle is seeded with the 0 % report sent first.
+        let mut screen = ProgressThrottle::default();
+        let mut reports = ProgressThrottle::every(REPORT_STEP_PERCENT);
+        reports.should_report(0);
+        let sent: Vec<u8> = (0..=100)
+            .filter(|p| screen.should_report(*p))
+            .filter(|p| reports.should_report(*p))
+            .collect();
+        assert_eq!(sent, [30, 50, 80, 100], "after the first 0 % report");
     }
 
     #[test]

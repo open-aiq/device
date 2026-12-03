@@ -286,6 +286,49 @@ mod tests {
         assert!(!empty.contains('\n'), "must fit on one BLE line");
     }
 
+    /// The `READING:` keys the app reads (`ReadingKey` in
+    /// `app/lib/ble/ble_wire.dart`). A missing value is sent as null, never
+    /// left out. If this fails, the app needs the same change.
+    #[test]
+    fn live_reading_keys_are_unchanged() {
+        let empty = live_reading_json(&readings(None, None), 1);
+        let value: serde_json::Value = serde_json::from_str(&empty).unwrap();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "aqi",
+                "heat_index",
+                "humidity",
+                "pm10_0",
+                "pm1_0",
+                "pm2_5",
+                "temperature",
+                "uptime_ms"
+            ]
+        );
+        for key in [
+            "pm1_0",
+            "pm2_5",
+            "pm10_0",
+            "aqi",
+            "temperature",
+            "humidity",
+            "heat_index",
+        ] {
+            assert!(
+                value[key].is_null(),
+                "{key} is null when there's no reading"
+            );
+        }
+    }
+
     #[test]
     fn payload_uses_sht30_and_omits_empty_location() {
         let json = build_payload(&sample(12, 25.0), &DeviceConfig::default()).unwrap();

@@ -3,8 +3,9 @@ target = "xtensa-esp32s3-espidf"
 
 [target.'cfg(target_os = "espidf")']
 linker = "ldproxy"
-# `cargo run` flashes without the rollback bootloader; use `make flash` instead.
-runner = "espflash flash --monitor --partition-table partitions.csv"
+# `cargo run` would flash without the rollback bootloader, so it fails and
+# points at `make flash` (scripts/cargo-runner.sh).
+runner = "scripts/cargo-runner.sh"
 rustflags = [ "--cfg",  "espidf_time64"]
 
 [unstable]
