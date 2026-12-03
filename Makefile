@@ -31,7 +31,7 @@ FLASH_ARGS   = --partition-table $(PARTITIONS) $(if $(BOOTLOADER),--bootloader $
 PORT ?=
 PORT_ARG := $(if $(PORT),--port $(PORT))
 
-.PHONY: help init rustup\:check esp\:install toolchain\:check toolchain\:pins format\:fix format\:check test screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:toolchain ci\:format ci\:test ci\:lint ci\:firmware ci\:clean build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
+.PHONY: help init rustup\:check esp\:install toolchain\:check toolchain\:pins format\:fix format\:check test readme screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:toolchain ci\:format ci\:readme ci\:test ci\:lint ci\:firmware ci\:clean build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
 
 ## help: Show available commands
 help:
@@ -98,6 +98,16 @@ format\:check:
 test:
 	$(HOST_CARGO) test --lib --target $(HOST_TARGET)
 
+## readme: Check README.md is the link stub (src/readme.rs) — make readme [HOST_TARGET=...]
+# Fails unless the real-README test actually ran: a renamed module or a cfg
+# change would otherwise match no tests, and cargo exits 0.
+readme:
+	@out=$$($(HOST_CARGO) test --lib --target $(HOST_TARGET) readme:: 2>&1); \
+	status=$$?; echo "$$out"; \
+	test $$status -eq 0 || exit $$status; \
+	echo "$$out" | grep -q '^test readme::readme_matches_the_template \.\.\. ok$$' \
+	  || { echo "README check didn't run (readme::readme_matches_the_template)"; exit 1; }
+
 ## screens: Print every OLED screen as ASCII art, to check a layout without hardware
 screens:
 	$(HOST_CARGO) test --lib --target $(HOST_TARGET) -- --ignored --nocapture print_screens
@@ -121,18 +131,20 @@ check\:sh1106:
 check\:ssd1306:
 	OLED_CONTROLLER=ssd1306 $(CARGO) check
 
-## verify: Run format:check, test, lint:check, and both OLED checks
+## verify: Run format:check, readme, test, lint:check, and both OLED checks
 verify:
 	@$(MAKE) --no-print-directory format:check
+	@$(MAKE) --no-print-directory readme
 	@$(MAKE) --no-print-directory test
 	@$(MAKE) --no-print-directory lint:check
 	@$(MAKE) --no-print-directory check:sh1106
 	@$(MAKE) --no-print-directory check:ssd1306
 
-## ci: Run every CI step, as make release does: ci:toolchain, ci:format, ci:test, ci:lint, ci:firmware (PRs online run the first three)
+## ci: Run every CI step, as make release does: ci:toolchain, ci:format, ci:readme, ci:test, ci:lint, ci:firmware (PRs online run all but ci:toolchain and ci:firmware)
 ci:
 	@$(MAKE) --no-print-directory ci:toolchain
 	@$(MAKE) --no-print-directory ci:format
+	@$(MAKE) --no-print-directory ci:readme
 	@$(MAKE) --no-print-directory ci:test
 	@$(MAKE) --no-print-directory ci:lint
 	@$(MAKE) --no-print-directory ci:firmware
@@ -144,6 +156,9 @@ ci\:toolchain:
 ## ci:format: CI step: check formatting
 ci\:format:
 	@$(MAKE) --no-print-directory format:check
+
+## ci:readme: CI step: check README.md is the link stub — make ci:readme [HOST_TARGET=...]
+ci\:readme: readme
 
 ## ci:test: CI step: run the host library tests — make ci:test [HOST_TARGET=...]
 ci\:test: test
@@ -169,6 +184,8 @@ ci\:clean:
 ## build: Build release firmware — make build [OLED_CONTROLLER=sh1106|ssd1306]
 build:
 	OLED_CONTROLLER=$(OLED_CONTROLLER) $(CARGO) build --release
+	@# A fixed path for the rollback bootloader, which espflash.toml points at.
+	@cp "$$(ls -t target/$(DEVICE_TARGET)/release/build/esp-idf-sys-*/out/build/bootloader/bootloader.bin | head -1)" target/bootloader.bin
 
 ## build:sh1106: Build release firmware for the SH1106 OLED
 build\:sh1106:

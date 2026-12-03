@@ -1,11 +1,22 @@
 //! Where the provisioning lives.
 //!
+//! NVS layout (every name is in [`keys`]):
+//!
+//! | Namespace | Key | Holds |
+//! | --- | --- | --- |
+//! | `config` | `cfg` | The whole config as one JSON record |
+//! | `config` | `ssid`, `pass`, `lat`, `lon`, `devid`, `devkey` | The same, one key per setting (0.4.5 and earlier) |
+//! | `sys` | `boots` | Boot counter; `CLEAR` doesn't touch it |
+//!
 //! The config is saved as one JSON record under [`CONFIG_KEY`], so a save
 //! can't leave half a config behind if power drops partway. Firmware up to
 //! 0.4.5 kept one key per setting ([`LEGACY_KEYS`]). On the first boot with
 //! this layout, those keys are copied into the record. They're kept, and
 //! every save refreshes them, so an update that rolls back to older firmware
 //! still finds its settings.
+//!
+//! If a value can't be read, the monitor starts without it and logs a
+//! `config` event; the owner can set it again over BLE.
 
 use core::fmt::Debug;
 
@@ -26,12 +37,9 @@ pub trait KeyValue {
     fn erase_all(&self) -> Result<(), Self::Error>;
 }
 
-/// The key holding the whole config as JSON.
-pub const CONFIG_KEY: &str = "cfg";
+pub mod keys;
 
-/// The one-key-per-setting layout from firmware 0.4.5 and earlier:
-/// SSID, password, latitude, longitude, device ID and device key.
-pub const LEGACY_KEYS: [&str; 6] = ["ssid", "pass", "lat", "lon", "devid", "devkey"];
+pub use keys::{CONFIG_KEY, LEGACY_KEYS};
 
 #[derive(Debug, PartialEq)]
 pub enum StoreError<E> {

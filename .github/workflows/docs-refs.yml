@@ -1,0 +1,42 @@
+# Tells the docs site that main moved, so it checks its references into this
+# repo's code (file paths, symbols, extracted values) against main right away,
+# instead of finding a broken one at the next release. The docs workflow that
+# answers is the `code-push` handler in refs.yml in open-aiq/docs. The payload
+# uses the same component name as cd.sh's release-pr event (firmware).
+name: Docs references
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Ask the docs site to check its references
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The same App as release.yml, with a token for the docs repository that
+      # can only send the dispatch. A missing or rotated key shouldn't turn
+      # main red: the nightly docs build checks the references anyway.
+      - id: docs-app
+        continue-on-error: true
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: docs
+          permission-contents: write
+      - name: Send code-push to the docs repository
+        if: steps.docs-app.outputs.token != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.docs-app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+        run: |
+          jq -n --arg component firmware --arg sha "$SHA" \
+            '{event_type: "code-push", client_payload: {component: $component, sha: $sha}}' |
+            gh api "repos/$OWNER/docs/dispatches" --input -

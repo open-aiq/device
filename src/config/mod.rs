@@ -1,10 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const BACKEND_BASE_URL: &str = match option_env!("BACKEND_BASE_URL") {
-    Some(value) => value,
-    None => "https://api.air-iq.net/api/v1",
-};
-
 /// The provisioning. Saved as JSON (see [`crate::storage`]); a field missing
 /// from a saved record loads as its default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

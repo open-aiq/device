@@ -3,7 +3,7 @@ use esp_idf_svc::{
     sys::{EspError, ESP_FAIL},
 };
 
-use crate::storage::{KeyValue, RecordStore};
+use crate::storage::{keys::CONFIG_NAMESPACE, KeyValue, RecordStore};
 
 /// Provisioning in NVS namespace `config`, as one record (see [`crate::storage`]).
 pub type NvsConfigStore = RecordStore<NvsNamespace>;
@@ -13,7 +13,7 @@ impl NvsConfigStore {
     /// gives an empty config, so the monitor starts unprovisioned and can be
     /// paired, and saving reports the failure.
     pub fn open(partition: EspDefaultNvsPartition) -> Self {
-        let nvs = match EspNvs::new(partition, "config", true) {
+        let nvs = match EspNvs::new(partition, CONFIG_NAMESPACE, true) {
             Ok(nvs) => Some(nvs),
             Err(error) => {
                 log::error!(target: "event::config", "config storage unavailable: {error:?}");
