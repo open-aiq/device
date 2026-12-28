@@ -65,7 +65,8 @@ pub fn request(
     let mut response = request.submit()?;
     let status = response.status();
     let mut body = Vec::new();
-    let mut buffer = [0u8; 512];
+    // On the heap, to spare the main task's stack.
+    let mut buffer = vec![0u8; 512];
     loop {
         let read = response.read(&mut buffer)?;
         if read == 0 || body.len() >= RESPONSE_LIMIT {

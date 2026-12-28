@@ -104,7 +104,9 @@ pub struct OledDisplay<B> {
     bus: B,
     address: u8,
     controller: OledController,
-    buffer: [u8; BUFFER_LEN],
+    /// On the heap: on the main task's small stack, every move of the
+    /// display could reserve another 1 KB.
+    buffer: Box<[u8]>,
 }
 
 impl<B: I2cBus> OledDisplay<B> {
@@ -113,7 +115,7 @@ impl<B: I2cBus> OledDisplay<B> {
             bus,
             address,
             controller,
-            buffer: [0; BUFFER_LEN],
+            buffer: vec![0; BUFFER_LEN].into_boxed_slice(),
         }
     }
 
