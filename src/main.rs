@@ -3,6 +3,7 @@ use esp_idf_svc::{
     hal::{delay::FreeRtos, peripherals::Peripherals},
     nvs::EspDefaultNvsPartition,
     sntp::EspSntp,
+    sys,
 };
 
 use device_rust::{
@@ -95,9 +96,23 @@ struct Firmware {
     pending_verify: bool,
     /// Something on screen changed this pass.
     dirty: bool,
+    /// Keeps the clock syncing; dropping it stops SNTP.
+    _sntp: Option<EspSntp<'static>>,
 }
 
 fn main() -> anyhow::Result<()> {
+    let mut firmware = setup()?;
+    loop {
+        firmware.pass(uptime_ms());
+        FreeRtos::delay_ms(LOOP_DELAY_MS);
+    }
+}
+
+/// Boots the monitor. Separate from `main`, which never returns, so the
+/// stack used here is free again before the first upload. The state lives
+/// on the heap for the same reason.
+#[inline(never)]
+fn setup() -> anyhow::Result<Box<Firmware>> {
     esp_idf_svc::sys::link_patches();
     devlog::esp::init();
     log::info!("Open AIQ firmware {FIRMWARE_VERSION} booting");
@@ -152,7 +167,7 @@ fn main() -> anyhow::Result<()> {
         Ok(false) => log::info!("WiFi not provisioned"),
         Err(error) => log::warn!(target: "event::wifi", "initial connection failed: {error:#}"),
     }
-    let _sntp = match EspSntp::new_default() {
+    let sntp = match EspSntp::new_default() {
         Ok(sntp) => Some(sntp),
         Err(error) => {
             log::warn!("SNTP unavailable: {error:?}");
@@ -174,7 +189,7 @@ fn main() -> anyhow::Result<()> {
     };
     render(&mut display, &state, &wifi_status, &config, uptime_ms());
 
-    let mut firmware = Firmware {
+    Ok(Box::new(Firmware {
         state,
         config,
         store,
@@ -201,11 +216,25 @@ fn main() -> anyhow::Result<()> {
         ota_check_requested: false,
         pending_verify,
         dirty: false,
+        _sntp: sntp,
+    }))
+}
+
+/// Logs how close the main task's stack and the heap have come to running
+/// out since boot. HTTPS runs on this stack, so call it after a request.
+fn log_memory(after: &str) {
+    // ESP-IDF counts the stack in bytes; null means the current task.
+    let (stack, heap, heap_low) = unsafe {
+        (
+            sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()),
+            sys::esp_get_free_heap_size(),
+            sys::esp_get_minimum_free_heap_size(),
+        )
     };
-    loop {
-        firmware.pass(uptime_ms());
-        FreeRtos::delay_ms(LOOP_DELAY_MS);
-    }
+    log::info!(
+        "Memory after {after}: main stack lowest free {stack} B, \
+         heap free {heap} B, heap lowest free {heap_low} B"
+    );
 }
 
 /// The saved config, after the development wipe and mock seeding. Errors
@@ -260,6 +289,8 @@ fn start_display(i2c: &SharedI2c, addresses: &[u8]) -> Display {
     Some(oled)
 }
 
+/// The larger steps are `#[inline(never)]`: inlined, they'd all reserve
+/// their stack in `main` for good, leaving too little for HTTPS.
 impl Firmware {
     /// One pass of the main loop.
     fn pass(&mut self, now_ms: u64) {
@@ -283,6 +314,7 @@ impl Firmware {
         self.wifi_status = self.wifi.status();
     }
 
+    #[inline(never)]
     fn ble_events(&mut self, now_ms: u64) {
         while let Some(ble_event) = self.ble.poll_event() {
             self.dirty = true;
@@ -393,6 +425,7 @@ impl Firmware {
         self.dirty = true;
     }
 
+    #[inline(never)]
     fn self_test(&mut self) {
         let Some(check) = selftest::take_request() else {
             return;
@@ -419,6 +452,7 @@ impl Firmware {
     }
 
     /// Rests the PMS5003 between bursts and averages only settled frames.
+    #[inline(never)]
     fn pms(&mut self, now_ms: u64) {
         match self.pms_duty.tick(now_ms) {
             PmsAction::Wake => {
@@ -486,6 +520,7 @@ impl Firmware {
     }
 
     /// Reads the SHT30 and refreshes the screen and the BLE live view.
+    #[inline(never)]
     fn climate(&mut self, now_ms: u64) {
         let due = self
             .last_climate_ms
@@ -521,6 +556,7 @@ impl Firmware {
 
     /// Sends the average. Only while the sensor rests, so a burst is never
     /// split across uploads.
+    #[inline(never)]
     fn upload(&mut self, now_ms: u64) {
         let due = !self.pms_duty.is_awake()
             && self.aggregator.complete()
@@ -569,6 +605,7 @@ impl Firmware {
             self.boot_logs_sent = true;
             self.ota_check_requested = true;
         }
+        log_memory("upload");
         self.dirty = true;
     }
 
@@ -589,6 +626,7 @@ impl Firmware {
         }
         self.ota_check_requested = false;
         let outcome = self.ota_cycle(now_ms);
+        log_memory("update check");
         if self.state.pairing.is_connected() {
             send(&mut self.ble, outcome.reply());
         }
@@ -597,6 +635,7 @@ impl Firmware {
 
     /// Asks the backend for an approved update and acts on the answer. A
     /// good install doesn't return: the board reboots into it.
+    #[inline(never)]
     fn ota_cycle(&mut self, now_ms: u64) -> OtaOutcome {
         let job = match ota::esp::check(&self.config) {
             Ok(job) => job,
@@ -628,6 +667,7 @@ impl Firmware {
         }
     }
 
+    #[inline(never)]
     fn install(&mut self, job: &OtaJob, now_ms: u64) -> OtaOutcome {
         event!("ota", "installing {} ({} bytes)", job.version, job.size);
         if self.state.pairing.is_connected() {
@@ -679,6 +719,7 @@ impl Firmware {
                     &report(&job.job_id, JobStatus::Installing, Some(100), None),
                 );
                 devlog::esp::flush(&self.config);
+                log_memory("install");
                 ota::esp::restart();
             }
             Err(error) => {
@@ -702,6 +743,7 @@ impl Firmware {
     }
 
     /// A new image that hasn't uploaded in time gives way to the old one.
+    #[inline(never)]
     fn verify_deadline(&mut self, now_ms: u64) {
         if !self.pending_verify || now_ms < VERIFY_DEADLINE_MS {
             return;
@@ -713,6 +755,7 @@ impl Firmware {
         self.pending_verify = false;
     }
 
+    #[inline(never)]
     fn show(&mut self, now_ms: u64) {
         let pm_fault = self.pms_health.faulted();
         if pm_fault != self.state.pm_fault {
@@ -737,6 +780,7 @@ impl Firmware {
         }
     }
 
+    #[inline(never)]
     fn update_led(&self, now_ms: u64) {
         let health = Health {
             pms_fault: self.state.pm_fault,
