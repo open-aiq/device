@@ -64,6 +64,8 @@ mod tests {
             (command::PASS, "PASS"),
             (command::LAT, "LAT"),
             (command::LON, "LON"),
+            (command::ADDR, "ADDR"),
+            (command::LOCTIME, "LOCTIME"),
             (command::DEVID, "DEVID"),
             (command::DEVKEY, "DEVKEY"),
         ];
@@ -85,6 +87,7 @@ mod tests {
             (reply::OK_OTA_CHECK, "OK: ota check"),
             (reply::OK_PASSWORD_SET, "OK: password set"),
             (reply::OK_DEVICE_KEY_SET, "OK: device key set"),
+            (reply::OK_ADDRESS_SET, "OK: address set"),
             (reply::OTA_NONE, "OTA:NONE"),
             (reply::OTA_FAILED, "OTA:FAILED"),
             (reply::OTA_STARTING, "OTA:STARTING"),
@@ -161,6 +164,8 @@ mod tests {
             (ErrorCode::InvalidUtf8, "ERROR:INVALID_UTF8"),
             (ErrorCode::InvalidLat, "ERROR:INVALID_LAT"),
             (ErrorCode::InvalidLon, "ERROR:INVALID_LON"),
+            (ErrorCode::InvalidAddr, "ERROR:INVALID_ADDR"),
+            (ErrorCode::InvalidLocTime, "ERROR:INVALID_LOCTIME"),
             (ErrorCode::UnknownCommand, "ERROR:UNKNOWN_COMMAND"),
         ];
         for (code, expected) in errors {
