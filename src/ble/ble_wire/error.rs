@@ -42,6 +42,10 @@ error_codes! {
     InvalidLat => "INVALID_LAT",
     /// `LON:` wasn't a longitude.
     InvalidLon => "INVALID_LON",
+    /// `ADDR:` was longer than 200 characters.
+    InvalidAddr => "INVALID_ADDR",
+    /// `LOCTIME:` wasn't a time in Unix seconds.
+    InvalidLocTime => "INVALID_LOCTIME",
     /// The line isn't a command. Its text is dropped, so a secret is never
     /// echoed.
     UnknownCommand => "UNKNOWN_COMMAND",

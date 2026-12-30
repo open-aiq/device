@@ -78,6 +78,7 @@ impl<K: KeyValue> RecordStore<K> {
             lon: lon.parse().unwrap_or_default(),
             device_id: devid,
             device_key: devkey,
+            ..Default::default()
         }
     }
 
@@ -229,6 +230,7 @@ mod tests {
             lon: 67.0011,
             device_id: "dev_1".into(),
             device_key: "sk_1".into(),
+            ..Default::default()
         }
     }
 
@@ -347,5 +349,29 @@ mod tests {
         let loaded = RecordStore::new(&map).load().unwrap();
         assert_eq!(loaded.ssid, "Home");
         assert_eq!(loaded.device_key, "");
+    }
+
+    #[test]
+    fn a_sent_location_stays_sent_after_a_restart() {
+        let map = Map::default();
+        let store = RecordStore::new(&map);
+        let sent = DeviceConfig {
+            address: "1 Example Street".into(),
+            location_ts: 1_793_700_000,
+            location_sent: true,
+            ..home()
+        };
+        store.save(&sent).unwrap();
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded, sent);
+        assert!(!loaded.location_pending());
+    }
+
+    /// An update from firmware that sent the location with every reading
+    /// must not send it again as if it were new.
+    #[test]
+    fn a_location_saved_by_older_firmware_is_not_sent() {
+        let map = Map::with(&[(CONFIG_KEY, r#"{"lat":24.86,"lon":67.0}"#)]);
+        assert!(!RecordStore::new(&map).load().unwrap().location_pending());
     }
 }

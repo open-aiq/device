@@ -4,7 +4,7 @@ pub mod handler;
 pub use ble_wire::service::{NUS_RX_UUID, NUS_SERVICE_UUID, NUS_TX_UUID};
 pub use ble_wire::{command, reply, ErrorCode};
 
-use crate::lines::LineAssembler;
+use crate::{config::ADDRESS_LIMIT, lines::LineAssembler};
 
 pub const RX_BUFFER_LIMIT: usize = 512;
 /// The ATT MTU before the phone and device agree on a bigger one.
@@ -37,6 +37,8 @@ pub enum Command {
     SetPassword(String),
     SetLatitude(f64),
     SetLongitude(f64),
+    SetAddress(String),
+    SetLocationTime(i64),
     SetDeviceId(String),
     SetDeviceKey(String),
     ProtocolError(FrameError),
@@ -101,6 +103,18 @@ pub fn parse_command(value: &str) -> Command {
             Command::Invalid(ErrorCode::InvalidLon),
             Command::SetLongitude,
         )
+    } else if let Some(value) = setter(value, command::ADDR) {
+        let address = value.trim();
+        if address.chars().count() > ADDRESS_LIMIT {
+            Command::Invalid(ErrorCode::InvalidAddr)
+        } else {
+            Command::SetAddress(address.to_owned())
+        }
+    } else if let Some(value) = setter(value, command::LOCTIME) {
+        match value.trim().parse::<i64>() {
+            Ok(seconds) if seconds > 0 => Command::SetLocationTime(seconds),
+            _ => Command::Invalid(ErrorCode::InvalidLocTime),
+        }
     } else if let Some(value) = setter(value, command::DEVID) {
         Command::SetDeviceId(value.to_owned())
     } else if let Some(value) = setter(value, command::DEVKEY) {
@@ -364,6 +378,35 @@ mod tests {
             assert_eq!(
                 parse_command(bad),
                 Command::Invalid(ErrorCode::InvalidLon),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_location_has_an_address_and_a_time() {
+        assert_eq!(
+            parse_command("addr: 1 Example St, Karachi: Block 2 "),
+            Command::SetAddress("1 Example St, Karachi: Block 2".into())
+        );
+        // Counted in characters, as the backend does, not bytes.
+        let longest = "\u{627}".repeat(ADDRESS_LIMIT);
+        assert_eq!(
+            parse_command(&format!("ADDR:{longest}")),
+            Command::SetAddress(longest.clone())
+        );
+        assert_eq!(
+            parse_command(&format!("ADDR:{longest}x")),
+            Command::Invalid(ErrorCode::InvalidAddr)
+        );
+        assert_eq!(
+            parse_command("LOCTIME:1793700000"),
+            Command::SetLocationTime(1_793_700_000)
+        );
+        for bad in ["LOCTIME:", "LOCTIME:0", "LOCTIME:-5", "LOCTIME:noon"] {
+            assert_eq!(
+                parse_command(bad),
+                Command::Invalid(ErrorCode::InvalidLocTime),
                 "{bad}"
             );
         }

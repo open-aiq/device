@@ -84,11 +84,25 @@ struct TemperaturePayload<'a> {
     provider: &'a str,
 }
 
+/// The body of `POST /device/location`. The backend refuses unknown fields.
 #[derive(Serialize)]
 struct LocationPayload<'a> {
     lat: f64,
     lon: f64,
-    provider: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    address: &'a str,
+    ts: i64,
+}
+
+/// The saved location, as the backend's location log takes it.
+pub fn location_payload(config: &DeviceConfig) -> Result<String, PayloadError> {
+    serde_json::to_string(&LocationPayload {
+        lat: config.lat,
+        lon: config.lon,
+        address: &config.address,
+        ts: config.location_ts,
+    })
+    .map_err(|_| PayloadError::Serialize)
 }
 
 #[derive(Serialize)]
@@ -96,14 +110,9 @@ struct UploadPayload<'a> {
     pms_data: PmsPayload<'a>,
     aqi: u16,
     temperature_data: TemperaturePayload<'a>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    location: Option<LocationPayload<'a>>,
 }
 
-pub fn build_payload(
-    readings: &SensorReadings,
-    config: &DeviceConfig,
-) -> Result<String, PayloadError> {
+pub fn build_payload(readings: &SensorReadings) -> Result<String, PayloadError> {
     let pm = readings.pm.as_ref().ok_or(PayloadError::Incomplete)?;
     let climate = readings.climate.as_ref().ok_or(PayloadError::Incomplete)?;
     let aqi = readings.aqi.ok_or(PayloadError::Incomplete)?;
@@ -121,11 +130,6 @@ pub fn build_payload(
             heat_index: climate.heat_index_c,
             provider: "sht30",
         },
-        location: config.has_location().then_some(LocationPayload {
-            lat: config.lat,
-            lon: config.lon,
-            provider: "mobile",
-        }),
     };
     serde_json::to_string(&payload).map_err(|_| PayloadError::Serialize)
 }
@@ -330,17 +334,30 @@ mod tests {
     }
 
     #[test]
-    fn payload_uses_sht30_and_omits_empty_location() {
-        let json = build_payload(&sample(12, 25.0), &DeviceConfig::default()).unwrap();
+    fn payload_uses_sht30_and_has_no_location() {
+        let json = build_payload(&sample(12, 25.0)).unwrap();
         assert!(json.contains("\"provider\":\"sht30\""));
         assert!(!json.contains("location"));
-        let config = DeviceConfig {
+    }
+
+    /// The backend's `devicelocation.LogRequest`, spelled out.
+    #[test]
+    fn location_payload_matches_the_backend() {
+        let mut config = DeviceConfig {
             lat: 24.86,
             lon: 67.01,
+            address: "1 Example Street".into(),
+            location_ts: 1_793_700_000,
             ..Default::default()
         };
-        assert!(build_payload(&sample(12, 25.0), &config)
-            .unwrap()
-            .contains("location"));
+        assert_eq!(
+            location_payload(&config).unwrap(),
+            r#"{"lat":24.86,"lon":67.01,"address":"1 Example Street","ts":1793700000}"#
+        );
+        config.address.clear();
+        assert_eq!(
+            location_payload(&config).unwrap(),
+            r#"{"lat":24.86,"lon":67.01,"ts":1793700000}"#
+        );
     }
 }

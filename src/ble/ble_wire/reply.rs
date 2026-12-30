@@ -41,6 +41,8 @@ pub const OK_OTA_CHECK: &str = "OK: ota check";
 pub const OK_PASSWORD_SET: &str = "OK: password set";
 /// Answers `DEVKEY:<key>` without echoing it.
 pub const OK_DEVICE_KEY_SET: &str = "OK: device key set";
+/// Answers `ADDR:<address>` without echoing it.
+pub const OK_ADDRESS_SET: &str = "OK: address set";
 /// No update to install, a new image is still being verified, or the job was
 /// cancelled.
 pub const OTA_NONE: &str = "OTA:NONE";
