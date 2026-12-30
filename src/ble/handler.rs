@@ -142,11 +142,22 @@ where
         }
         Command::SetLatitude(value) => {
             config.lat = value;
+            config.location_moved();
             send(&reply::ok_set(command::LAT, format!("{:.6}", config.lat)));
         }
         Command::SetLongitude(value) => {
             config.lon = value;
+            config.location_moved();
             send(&reply::ok_set(command::LON, format!("{:.6}", config.lon)));
+        }
+        Command::SetAddress(value) => {
+            config.address = value;
+            send(reply::OK_ADDRESS_SET);
+        }
+        Command::SetLocationTime(value) => {
+            config.location_ts = value;
+            config.location_sent = false;
+            send(&reply::ok_set(command::LOCTIME, config.location_ts));
         }
         Command::SetDeviceId(value) => {
             config.device_id = value;
@@ -371,6 +382,53 @@ mod tests {
         );
         assert_eq!(outcome, Outcome::Saved);
         assert_eq!(store.saved.borrow().as_ref().unwrap().password, "secret");
+    }
+
+    #[test]
+    fn a_new_location_is_saved_ready_to_send() {
+        let store = Store::default();
+        let (replies, _) = run(
+            &[
+                "LAT:24.8607",
+                "LON:67.0011",
+                "ADDR:1 Example Street",
+                "LOCTIME:1793700000",
+                "SAVE",
+            ],
+            &store,
+            &mut Wifi::default(),
+        );
+        assert_eq!(
+            replies[..4],
+            [
+                "OK: LAT set to 24.860700",
+                "OK: LON set to 67.001100",
+                "OK: address set",
+                "OK: LOCTIME set to 1793700000",
+            ]
+        );
+        let saved = store.saved.borrow().clone().unwrap();
+        assert_eq!(saved.address, "1 Example Street");
+        assert!(saved.location_pending());
+    }
+
+    #[test]
+    fn moving_drops_the_old_address_and_time() {
+        let store = Store::default();
+        run(
+            &[
+                "LAT:24.8607",
+                "ADDR:1 Example Street",
+                "LOCTIME:1793700000",
+                "LON:67.0011",
+                "SAVE",
+            ],
+            &store,
+            &mut Wifi::default(),
+        );
+        let saved = store.saved.borrow().clone().unwrap();
+        assert_eq!(saved.address, "");
+        assert!(!saved.location_pending());
     }
 
     #[test]

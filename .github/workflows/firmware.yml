@@ -20,7 +20,7 @@ jobs:
       matrix:
         oled: [sh1106, ssd1306]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the toolchain pins
         id: pins
         run: make --silent toolchain:pins >>"$GITHUB_OUTPUT"

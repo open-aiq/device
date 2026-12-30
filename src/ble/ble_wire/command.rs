@@ -70,13 +70,24 @@ pub const SSID: &str = "SSID";
 /// Reply: `OK: password set`.
 pub const PASS: &str = "PASS";
 
-/// Latitude in degrees.
+/// Latitude in degrees. A new latitude or longitude clears `ADDR` and
+/// `LOCTIME`, so send those after both.
 /// Reply: `OK: LAT set to <6dp>`, or `ERROR:INVALID_LAT`.
 pub const LAT: &str = "LAT";
 
 /// Longitude in degrees.
 /// Reply: `OK: LON set to <6dp>`, or `ERROR:INVALID_LON`.
 pub const LON: &str = "LON";
+
+/// The address of that place, at most 200 characters. Optional, and never
+/// echoed.
+/// Reply: `OK: address set`, or `ERROR:INVALID_ADDR`.
+pub const ADDR: &str = "ADDR";
+
+/// When the phone took the location, in Unix seconds. After `SAVE`, the
+/// device sends the location to the backend once.
+/// Reply: `OK: LOCTIME set to <seconds>`, or `ERROR:INVALID_LOCTIME`.
+pub const LOCTIME: &str = "LOCTIME";
 
 /// The device ID from the dashboard (`dev_...`).
 /// Reply: `OK: DEVID set to <id>`.

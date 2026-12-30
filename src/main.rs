@@ -34,8 +34,8 @@ use device_rust::{
     },
     storage::{esp::NvsConfigStore, ConfigStore},
     telemetry::{
-        esp::EspTelemetrySink, live_reading_json, upload_due, Aggregator, TelemetrySink,
-        UploadResult,
+        esp::{send_location, EspTelemetrySink},
+        live_reading_json, upload_due, Aggregator, TelemetrySink, UploadResult,
     },
     uptime_ms,
     wifi::{esp::EspWifiPort, WifiPort, WifiStatus},
@@ -89,6 +89,8 @@ struct Firmware {
     last_climate_ms: Option<u64>,
     /// `None` until the first try, and again after a new setup.
     last_upload_try_ms: Option<u64>,
+    /// `None` until the first try, and again after a new setup.
+    last_location_try_ms: Option<u64>,
     last_render_ms: u64,
     boot_logs_sent: bool,
     ota_check_requested: bool,
@@ -211,6 +213,7 @@ fn setup() -> anyhow::Result<Box<Firmware>> {
         telemetry: EspTelemetrySink,
         last_climate_ms: None,
         last_upload_try_ms: None,
+        last_location_try_ms: None,
         last_render_ms: 0,
         boot_logs_sent: false,
         ota_check_requested: false,
@@ -302,6 +305,8 @@ impl Firmware {
         self.self_test();
         self.pms(now_ms);
         self.climate(now_ms);
+        // Before the upload, so a new setup's first reading has a place.
+        self.location(now_ms);
         self.upload(now_ms);
         self.boot_logs();
         self.ota(now_ms);
@@ -377,6 +382,7 @@ impl Firmware {
                 );
                 // Upload (and confirm the backend sees the device) as soon as a sample exists.
                 self.last_upload_try_ms = None;
+                self.last_location_try_ms = None;
                 self.boot_logs_sent = false;
             }
             Outcome::Cleared => {
@@ -552,6 +558,45 @@ impl Firmware {
         }
         self.state.latest = Some(current);
         self.dirty = true;
+    }
+
+    /// Sends a new location to the backend once. A failure is tried again
+    /// every upload interval, and after a restart.
+    #[inline(never)]
+    fn location(&mut self, now_ms: u64) {
+        let due = self.config.location_pending()
+            && self.config.has_device_credentials()
+            && self.wifi_status.connected
+            && upload_due(self.last_location_try_ms, now_ms);
+        if !due {
+            return;
+        }
+        // Work from the saved config: the one in RAM can hold setters the
+        // phone hasn't saved, and those must not be sent or stored here.
+        let mut saved = match self.store.load() {
+            Ok(saved) if saved.location_pending() => saved,
+            _ => return,
+        };
+        self.last_location_try_ms = Some(now_ms);
+        match send_location(&saved) {
+            Ok(result) if result.ok => {
+                saved.location_sent = true;
+                // If this fails, the next boot sends it again, which the
+                // backend ignores.
+                if let Err(error) = self.store.save(&saved) {
+                    log::warn!(target: "event::config", "location not marked sent: {error:?}");
+                }
+                if self.config.location_ts == saved.location_ts {
+                    self.config.location_sent = true;
+                }
+                event!("location", "sent to the backend");
+            }
+            Ok(result) => {
+                log::warn!(target: "event::location", "not sent http={}", result.http_code);
+            }
+            Err(error) => log::warn!(target: "event::location", "not sent: {error:#}"),
+        }
+        log_memory("location");
     }
 
     /// Sends the average. Only while the sensor rests, so a burst is never

@@ -30,7 +30,7 @@ jobs:
       # "esp" toolchain that rust-toolchain.toml names for firmware builds.
       HOST_TARGET: x86_64-unknown-linux-gnu
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the toolchain pins
         id: pins
         run: make --silent toolchain:pins >>"$GITHUB_OUTPUT"

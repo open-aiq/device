@@ -15,6 +15,8 @@ pub const BACKEND_BASE_URL: &str = match option_env!("BACKEND_BASE_URL") {
 
 /// `POST`: the averaged reading, every upload interval.
 pub const DATA_PATH: &str = "/data";
+/// `POST`: a new location from the app, once.
+pub const LOCATION_PATH: &str = "/device/location";
 /// `GET`: the approved update job, after each good upload or on `OTA:CHECK`.
 pub const OTA_PATH: &str = "/device/ota";
 /// `POST`: update progress: `downloading`, `installing`, `succeeded`, `failed`.
@@ -67,6 +69,7 @@ mod tests {
         assert_eq!(DEFAULT_BACKEND_BASE_URL, "https://api.air-iq.net/api/v1");
         let routes = [
             (DATA_PATH, "/data"),
+            (LOCATION_PATH, "/device/location"),
             (OTA_PATH, "/device/ota"),
             (OTA_STATUS_PATH, "/device/ota/status"),
             (LOGS_PATH, "/device/logs"),
