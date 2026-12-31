@@ -1,13 +1,10 @@
 # Offer a published firmware release over the air with `make cd:deploy`
 # (deploy_release in scripts/release.config.sh): it registers the release's
-# sh1106 OTA image with the backend (POST /firmware/releases). It uses the
-# release's own files and never builds.
+# OTA image for each screen (sh1106 and ssd1306) with the backend (POST
+# /firmware/releases). It uses the release's own files and never builds.
 #
 # release.yml calls this after a release PR merges into deploy; you can also
 # run it by hand for a tag. Registering a version twice is fine.
-#
-# The backend keeps one image per version, so ssd1306 boards still get their
-# image registered by hand.
 #
 # Needs secret FIRMWARE_PUBLISH_TOKEN (the backend's FIRMWARE_PUBLISH_TOKEN).
 # Variable BACKEND_API_URL overrides https://api.air-iq.net/api/v1.
@@ -31,13 +28,13 @@ permissions:
 
 jobs:
   deploy:
-    name: Register the OTA image
+    name: Register the OTA images
     runs-on: ubuntu-latest
     environment: production
     concurrency: production
     steps:
       - uses: actions/checkout@v7
-      - name: Register the sh1106 image
+      - name: Register an image for each screen
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}

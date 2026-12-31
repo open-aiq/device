@@ -77,36 +77,56 @@ build_artifacts() {
 }
 
 # make cd:deploy: offer a published release over the air by registering its
-# sh1106 OTA image with the backend (POST /firmware/releases). It uses the
-# release's own files and never builds; registering a version twice is fine.
-# The backend keeps one image per version, so ssd1306 boards still get their
-# image registered by hand.
+# OTA image for each OLED controller with the backend (POST
+# /firmware/releases), which matches them to each monitor's screen. It uses
+# the release's own files and never builds; registering one twice is fine.
 #
 # Needs FIRMWARE_PUBLISH_TOKEN (the backend's). BACKEND_API_URL overrides
 # https://api.air-iq.net/api/v1.
 deploy_release() {
-	local tag="$1" work="$2" image="airmonitor-$1-sh1106-ota.bin" repo api status
+	local tag="$1" work="$2" controller image repo api notes failed=""
 	[ -n "${FIRMWARE_PUBLISH_TOKEN:-}" ] || die "FIRMWARE_PUBLISH_TOKEN is not set"
 	api="${BACKEND_API_URL:-https://api.air-iq.net/api/v1}"
 	repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-	gh release download "$tag" --dir "$work" --pattern "$image" --pattern SHA256SUMS
-	(cd "$work" && grep " $image\$" SHA256SUMS | shasum -a 256 --check) ||
-		die "$image doesn't match its SHA256SUMS"
+	gh release download "$tag" --dir "$work" --pattern '*-ota.bin' --pattern SHA256SUMS
+	# Check every image before registering any.
+	for controller in $CONTROLLERS; do
+		image="airmonitor-$tag-$controller-ota.bin"
+		(cd "$work" && grep " $image\$" SHA256SUMS | shasum -a 256 --check) ||
+			die "$image doesn't match its SHA256SUMS"
+	done
+	notes="$(gh release view "$tag" --json body --jq .body | head -c 4000)"
+	# One failure doesn't stop the other screen's image.
+	for controller in $CONTROLLERS; do
+		register_image "$tag" "$controller" || failed="$failed $controller"
+	done
+	[ -z "$failed" ] || die "could not register $tag for:$failed"
+}
+
+# Registers one OTA image. Uses deploy_release's work, repo, api and notes.
+register_image() {
+	local tag="$1" controller="$2" image="airmonitor-$1-$2-ota.bin" status
 	jq -n \
 		--arg version "${tag#v}" \
+		--arg screen "$controller" \
 		--arg url "https://github.com/$repo/releases/download/$tag/$image" \
 		--arg sha256 "$(shasum -a 256 "$work/$image" | cut -d' ' -f1)" \
 		--argjson size "$(wc -c <"$work/$image" | tr -d ' ')" \
-		--arg notes "$(gh release view "$tag" --json body --jq .body | head -c 4000)" \
-		'{version: $version, url: $url, sha256: $sha256, size: $size, notes: $notes}' >"$work/body.json"
+		--arg notes "$notes" \
+		'{version: $version, screen: $screen, url: $url, sha256: $sha256, size: $size, notes: $notes}' \
+		>"$work/body.json" || return 1
 	status="$(curl --silent --show-error --output "$work/response.json" --write-out '%{http_code}' \
 		--request POST "$api/firmware/releases" \
 		--header "Authorization: Bearer $FIRMWARE_PUBLISH_TOKEN" \
 		--header 'Content-Type: application/json' \
-		--data @"$work/body.json")"
+		--data @"$work/body.json")" || return 1
 	case "$status" in
-		2??) echo "Registered $tag for over-the-air updates" ;;
-		409) echo "$tag was already registered" ;;
-		*) cat "$work/response.json"; die "the backend answered $status" ;;
+		2??) echo "Registered $tag ($controller) for over-the-air updates" ;;
+		409) echo "$tag ($controller) was already registered" ;;
+		*)
+			cat "$work/response.json" >&2
+			echo "the backend answered $status for $controller" >&2
+			return 1
+			;;
 	esac
 }
