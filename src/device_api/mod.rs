@@ -30,6 +30,9 @@ pub const DEVICE_ID_HEADER: &str = "X-Device-ID";
 pub const DEVICE_KEY_HEADER: &str = "X-Device-Key";
 /// The running firmware version (`CARGO_PKG_VERSION`), sent on every request.
 pub const FIRMWARE_VERSION_HEADER: &str = "X-Firmware-Version";
+/// The screen controller this build is for (`sh1106` or `ssd1306`), sent on
+/// every request so updates match the screen.
+pub const SCREEN_HEADER: &str = "X-Screen";
 /// Sent on every request, so the backend answers in JSON.
 pub const ACCEPT_HEADER: &str = "accept";
 /// Sent with every request body.
@@ -61,6 +64,7 @@ pub mod esp;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::display::OledController;
 
     /// The backend routes and headers, spelled out. If this fails, the
     /// backend's device routes and auth middleware need the same change.
@@ -78,6 +82,9 @@ mod tests {
             (DEVICE_ID_HEADER, "X-Device-ID"),
             (DEVICE_KEY_HEADER, "X-Device-Key"),
             (FIRMWARE_VERSION_HEADER, "X-Firmware-Version"),
+            (SCREEN_HEADER, "X-Screen"),
+            (OledController::Sh1106.name(), "sh1106"),
+            (OledController::Ssd1306.name(), "ssd1306"),
             (ACCEPT_HEADER, "accept"),
             (CONTENT_TYPE_HEADER, "content-type"),
             (JSON_MEDIA_TYPE, "application/json"),

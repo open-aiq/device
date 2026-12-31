@@ -9,7 +9,9 @@ use crate::{
     device_api::{
         ApiResponse, Method, ACCEPT_HEADER, BACKEND_BASE_URL, CONTENT_TYPE_HEADER,
         DEVICE_ID_HEADER, DEVICE_KEY_HEADER, FIRMWARE_VERSION_HEADER, JSON_MEDIA_TYPE,
+        SCREEN_HEADER,
     },
+    display::SELECTED_CONTROLLER,
     FIRMWARE_VERSION,
 };
 
@@ -47,6 +49,7 @@ pub fn request(
         (DEVICE_ID_HEADER, config.device_id.as_str()),
         (DEVICE_KEY_HEADER, config.device_key.as_str()),
         (FIRMWARE_VERSION_HEADER, FIRMWARE_VERSION),
+        (SCREEN_HEADER, SELECTED_CONTROLLER.name()),
     ];
     if let Some(length) = content_length.as_deref() {
         headers.push((CONTENT_TYPE_HEADER, JSON_MEDIA_TYPE));

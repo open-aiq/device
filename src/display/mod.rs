@@ -26,6 +26,16 @@ pub enum OledController {
     Ssd1306,
 }
 
+impl OledController {
+    /// The name the backend matches updates by, as in the release file names.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sh1106 => "sh1106",
+            Self::Ssd1306 => "ssd1306",
+        }
+    }
+}
+
 #[cfg(oled_ssd1306)]
 pub const SELECTED_CONTROLLER: OledController = OledController::Ssd1306;
 #[cfg(not(oled_ssd1306))]
