@@ -31,7 +31,7 @@ FLASH_ARGS   = --partition-table $(PARTITIONS) $(if $(BOOTLOADER),--bootloader $
 PORT ?=
 PORT_ARG := $(if $(PORT),--port $(PORT))
 
-.PHONY: help init rustup\:check esp\:install toolchain\:check toolchain\:pins format\:fix format\:check test readme screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:toolchain ci\:format ci\:readme ci\:test ci\:lint ci\:firmware ci\:clean build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
+.PHONY: help init rustup\:check esp\:install toolchain\:check toolchain\:pins format\:fix format\:check test readme screens lint\:check lint\:fix check\:sh1106 check\:ssd1306 verify ci ci\:toolchain ci\:format ci\:readme ci\:workflows ci\:test ci\:lint ci\:firmware ci\:clean build build\:sh1106 build\:ssd1306 flash flash\:sh1106 flash\:ssd1306 image board\:info monitor release clean
 
 ## help: Show available commands
 help:
@@ -140,11 +140,12 @@ verify:
 	@$(MAKE) --no-print-directory check:sh1106
 	@$(MAKE) --no-print-directory check:ssd1306
 
-## ci: Run every CI step, as make release does: ci:toolchain, ci:format, ci:readme, ci:test, ci:lint, ci:firmware (PRs online run all but ci:toolchain and ci:firmware)
+## ci: Run every CI step, as make release does: ci:toolchain, ci:format, ci:readme, ci:workflows, ci:test, ci:lint, ci:firmware (PRs online run all but ci:toolchain and ci:firmware)
 ci:
 	@$(MAKE) --no-print-directory ci:toolchain
 	@$(MAKE) --no-print-directory ci:format
 	@$(MAKE) --no-print-directory ci:readme
+	@$(MAKE) --no-print-directory ci:workflows
 	@$(MAKE) --no-print-directory ci:test
 	@$(MAKE) --no-print-directory ci:lint
 	@$(MAKE) --no-print-directory ci:firmware
@@ -156,6 +157,10 @@ ci\:toolchain:
 ## ci:format: CI step: check formatting
 ci\:format:
 	@$(MAKE) --no-print-directory format:check
+
+## ci:workflows: CI step: check workflows build their JSON with jq
+ci\:workflows:
+	@bash scripts/check-workflow-json.sh
 
 ## ci:readme: CI step: check README.md is the link stub — make ci:readme [HOST_TARGET=...]
 ci\:readme: readme
